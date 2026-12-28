@@ -2,8 +2,9 @@
 # Offline test: runs start-agent with a fake `claude` and checks the daily limit, cost log, grep-gate and examples.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd); t=$(mktemp -d "${TMPDIR:-/tmp}/kit-test.XXXXXX")
+[ -x "$root/scripts/start-agent" ] || { echo "FAIL: scripts/start-agent is not executable"; exit 1; }; [ -x "$root/tests/test-kit" ] || { echo "FAIL: tests/test-kit is not executable"; exit 1; }
 # some systems mount the temp folder noexec: then use a folder next to the kit instead
-printf '#!/bin/sh\n:\n' >"$t/x"; chmod +x "$t/x"; "$t/x" 2>/dev/null || { rm -rf "$t"; t=$(mktemp -d "$root/../kit-test.XXXXXX"); }; cp -r "$root"/. "$t/k"; cd "$t/k"; chmod +x scripts/*; rm -f cost.log seen.txt inbox/*.md outbox/*.md
+printf '#!/bin/sh\n:\n' >"$t/x"; chmod +x "$t/x"; "$t/x" 2>/dev/null || { rm -rf "$t"; t=$(mktemp -d "$root/../kit-test.XXXXXX"); }; cp -r "$root"/. "$t/k"; cd "$t/k"; mkdir -p inbox outbox; chmod +x scripts/*; rm -f cost.log seen.txt inbox/*.md outbox/*.md
 mkdir "$t/bin"; cat >"$t/bin/claude" <<'FAKE'
 #!/bin/sh
 echo '{"result":"hello from fake claude","total_cost_usd":0.6}'
@@ -23,7 +24,7 @@ FAKE2
 export KIT_ARGS="$t/args"; echo "fail me" > inbox/001b.md
 o=$(scripts/runner config/team 2>&1); echo "$o" | grep -q "tried again" || { echo "FAIL no retry note: $o"; exit 1; }
 grep -q "001b.md" seen.txt && { echo "FAIL failed file marked seen"; exit 1; }
-grep -q -- "--model claude-haiku-5-5" "$t/args" && grep -q "Working rules" "$t/args" && grep -q "fail me" "$t/args" || { echo "FAIL prompt/model"; exit 1; }
+grep -q -- "--model claude-haiku-5-5" "$t/args" && grep -q "Working rules" "$t/args" && grep -q "fail me" "$t/args" && grep -q -- "--tools Read,Edit,Write" "$t/args" && ! grep -q -- "Bash" "$t/args" || { echo "FAIL prompt/model"; exit 1; }
 rm inbox/001b.md
 cat >"$t/bin/claude" <<'FAKE'
 #!/bin/sh

@@ -30,7 +30,7 @@ How it fits together:
 - Money: `DAILY_LIMIT_USD` (default 5) is checked before every session and caps the session itself (`RUN_LIMIT_USD`, default 1). Spend is read from `cost.log`.
 - Model: `KIT_MODEL` (default `claude-haiku-5-5`, the cheapest; a first answer costs well under one US cent). Set a larger model, e.g. `KIT_MODEL=claude-sonnet-5-5`, only for work where the small one's answers are not good enough (code review, long documents).
 - A session that gives no answer (error, refusal, limit) is not marked as seen: the runner tries that file again next time.
-- Tools: members work in their own folder with `--permission-mode acceptEdits`, so a task like "Write hello.py that prints 1 to 5" leaves `hello.py` in `members/<name>/`. To allow more (e.g. running commands), set `KIT_PERMISSION_MODE` (see `claude --help`), preferably together with `KIT_USE_DOCKER=yes`.
+- Tools: a member may only read, create and edit files (Read, Edit and Write) inside its own `members/<name>/` folder. It has no shell and no network, so "Write hello.py that prints 1 to 5" leaves `hello.py` there. This is fixed in `scripts/start-agent`; widening it is an edit to that script, ideally together with `KIT_USE_DOCKER=yes`.
 - Container: set `KIT_USE_DOCKER=yes` and `KIT_IMAGE=<image with claude installed>` to run each session in a container (only the kit folder is mounted). Without it the session runs directly on your machine.
 - `scripts/merge-gate examples/status.json` says PASS or why not.
 - `scripts/decision-find examples/decisions.json` (situation on stdin) and `scripts/history-index` look things up before you ask again.

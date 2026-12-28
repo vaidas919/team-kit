@@ -6,8 +6,8 @@
 #   DAILY_LIMIT_USD   stop for the day once today's spend reaches this (default 5)
 #   RUN_LIMIT_USD     ceiling for a single session (default 1)
 #   KIT_MODEL         model name passed as --model (default claude-haiku-5-5, the cheap one)
-#   KIT_PERMISSION_MODE  claude --permission-mode (default acceptEdits: members may create/edit files in their own folder; Bash stays off)
 #   KIT_USE_DOCKER    "yes" = run in a container (needs docker and image KIT_IMAGE with `claude` inside)
+# Tools: members get Read, Edit and Write only (no Bash, no network), and acceptEdits keeps them inside their own folder.
 # Each member works in members/<member>/ and gets roles/<member>.md as its role text.
 # Exit codes: 0 answered, 2 bad arguments, 3 daily limit, 4 no answer (the runner will retry).
 set -eu
@@ -38,10 +38,10 @@ $(cat "$item")"
 out=$(mktemp)
 if [ "${KIT_USE_DOCKER:-no}" = yes ]; then
   docker run --rm -e ANTHROPIC_API_KEY -v "$root:$root" -w "$home" "${KIT_IMAGE:?set KIT_IMAGE}" \
-    claude -p "$prompt" --model "$model" --append-system-prompt "$(cat "$role")" --permission-mode "${KIT_PERMISSION_MODE:-acceptEdits}" --max-budget-usd "$left" \
+    claude -p "$prompt" --model "$model" --append-system-prompt "$(cat "$role")" --tools "Read,Edit,Write" --permission-mode acceptEdits --max-budget-usd "$left" \
     --output-format json >"$out" || true
 else
-  ( cd "$home" && claude -p "$prompt" --model "$model" --append-system-prompt "$(cat "$role")" --permission-mode "${KIT_PERMISSION_MODE:-acceptEdits}" --max-budget-usd "$left" \
+  ( cd "$home" && claude -p "$prompt" --model "$model" --append-system-prompt "$(cat "$role")" --tools "Read,Edit,Write" --permission-mode acceptEdits --max-budget-usd "$left" \
     --output-format json ) >"$out" || true
 fi
 cost=$(python3 -c 'import json,sys
