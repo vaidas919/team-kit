@@ -1,0 +1,67 @@
+#!/bin/sh
+# Start ONE headless Claude Code session for one member, for one inbox file.
+# Usage: scripts/start-agent <member> <inbox-file>      (the runner calls it this way)
+# Needs: the `claude` CLI, and ANTHROPIC_API_KEY in YOUR environment (never in this repo).
+# Settings (environment, all optional):
+#   DAILY_LIMIT_USD   stop for the day once today's spend reaches this (default 5)
+#   RUN_LIMIT_USD     ceiling for a single session (default 1)
+#   KIT_MODEL         model name passed as --model (default claude-haiku-5-5, the cheap one)
+#   KIT_PERMISSION_MODE  claude --permission-mode (default acceptEdits: members may create/edit files in their own folder; Bash stays off)
+#   KIT_USE_DOCKER    "yes" = run in a container (needs docker and image KIT_IMAGE with `claude` inside)
+# Each member works in members/<member>/ and gets roles/<member>.md as its role text.
+# Exit codes: 0 answered, 2 bad arguments, 3 daily limit, 4 no answer (the runner will retry).
+set -eu
+member="${1:?usage: start-agent <member> <inbox-file>}"; item="${2:?usage: start-agent <member> <inbox-file>}"
+root=$(cd "$(dirname "$0")/.." && pwd)
+: "${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY in your own environment first}"
+daily="${DAILY_LIMIT_USD:-5}"; per_run="${RUN_LIMIT_USD:-1}"
+role="$root/roles/$member.md"; [ -f "$role" ] || { echo "no role file $role" >&2; exit 2; }
+[ -f "$item" ] || { echo "no such inbox file $item" >&2; exit 2; }
+home="$root/members/$member"; mkdir -p "$home"
+log="$root/cost.log"; today=$(date -u +%Y-%m-%d); touch "$log"
+spent=$(awk -v d="$today" '$1==d {s+=$3} END {printf "%.4f", s+0}' "$log")
+if awk -v s="$spent" -v l="$daily" 'BEGIN {exit !(s>=l)}'; then
+  echo "daily limit reached: spent $spent of $daily USD today. Nothing started." >&2; exit 3
+fi
+# Never run past the daily limit inside one session either.
+left=$(awk -v s="$spent" -v l="$daily" -v r="$per_run" 'BEGIN {x=l-s; if (x>r) x=r; printf "%.4f", x}')
+model="${KIT_MODEL:-claude-haiku-5-5}"
+# The member only needs its own folder: rules and inbox text go INTO the prompt, and this script writes the answer.
+prompt="You are member $member. These are the team rules:
+
+$(cat "$root/rules.md")
+
+Do what the inbox file below asks. Answer in plain text, a few sentences; your answer text becomes the reply file. Do not try to read or write files outside your own folder.
+
+Inbox file ($(basename "$item")):
+$(cat "$item")"
+out=$(mktemp)
+if [ "${KIT_USE_DOCKER:-no}" = yes ]; then
+  docker run --rm -e ANTHROPIC_API_KEY -v "$root:$root" -w "$home" "${KIT_IMAGE:?set KIT_IMAGE}" \
+    claude -p "$prompt" --model "$model" --append-system-prompt "$(cat "$role")" --permission-mode "${KIT_PERMISSION_MODE:-acceptEdits}" --max-budget-usd "$left" \
+    --output-format json >"$out" || true
+else
+  ( cd "$home" && claude -p "$prompt" --model "$model" --append-system-prompt "$(cat "$role")" --permission-mode "${KIT_PERMISSION_MODE:-acceptEdits}" --max-budget-usd "$left" \
+    --output-format json ) >"$out" || true
+fi
+cost=$(python3 -c 'import json,sys
+try: print(json.load(open(sys.argv[1])).get("total_cost_usd",0))
+except Exception: print(0)' "$out")
+echo "$today $member $cost" >>"$log"
+# Write the reply ourselves; exit 4 (and write nothing) if the session gave no answer, so the runner tries again.
+mkdir -p "$root/outbox"; reply="$root/outbox/$(date -u +%Y%m%dT%H%M%SZ)-$member.md"
+if python3 -c 'import json,sys
+try:
+    d = json.load(open(sys.argv[1]))
+    r = d.get("result") or ""
+    sys.exit(0 if r.strip() and not d.get("is_error") else 1)
+except Exception:
+    sys.exit(1)' "$out"; then
+  python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["result"])' "$out" >"$reply"
+  cat "$reply"; ok=0
+else
+  echo "no answer from the session (see cost line); nothing written" >&2; ok=4
+fi
+rm -f "$out"
+echo "(session cost $cost USD; today $(awk -v d="$today" '$1==d {s+=$3} END {printf "%.4f", s+0}' "$log") of $daily)"
+exit $ok

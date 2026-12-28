@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Record changes to the files you list. Reports added, removed, changed. Run it by hand or from your scheduler.
+Usage: oversight-check <list-file> <snapshot.json>
+list-file: one path per line (files or folders). You choose what is sensitive in your setup."""
+import hashlib, json, os, sys
+
+def digest(p):
+    return hashlib.sha256(open(p, "rb").read()).hexdigest()
+
+def scan(listfile):
+    out = {}
+    for line in open(listfile, encoding="utf-8"):
+        p = line.strip()
+        if not p or p.startswith("#"):
+            continue
+        walk = [os.path.join(b, n) for b, _, fs in os.walk(p) for n in fs] if os.path.isdir(p) else [p]
+        for f in walk:
+            if os.path.isfile(f):
+                out[f] = digest(f)
+    return out
+
+now = scan(sys.argv[1])
+old = json.load(open(sys.argv[2])) if os.path.exists(sys.argv[2]) else {}
+for f in sorted(set(now) | set(old)):
+    if f not in old: print("added  ", f)
+    elif f not in now: print("removed", f)
+    elif now[f] != old[f]: print("changed", f)
+json.dump(now, open(sys.argv[2], "w"), indent=1)

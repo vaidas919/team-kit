@@ -1,0 +1,5 @@
+# Copy to config/team and edit.
+inbox = inbox
+seen_file = seen.txt
+agent_command = scripts/start-agent member-a
+# daily_run_cap = 10   (max inbox files woken per run). Spending is limited by DAILY_LIMIT_USD, see README.

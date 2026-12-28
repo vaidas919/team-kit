@@ -1,0 +1,2 @@
+{"opened_by": "member-a", "draft": false, "mergeable": true, "head": "abc123",
+ "changes_requested": false, "approvals": [{"by": "member-b", "head": "abc123"}], "merger": "member-b"}

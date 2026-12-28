@@ -1,0 +1,8 @@
+{"id":"ex-001","source":"owner","approved":true,"text":"EXAMPLE ONLY. Please make the sample report shorter."}
+{"id":"ex-002","source":"owner","approved":true,"text":"EXAMPLE ONLY. Correction: use the word 'order', not 'ticket'."}
+{"id":"ex-003","source":"owner","approved":true,"text":"EXAMPLE ONLY. Approved: the sample plan for the demo shop."}
+{"id":"ex-004","source":"local-model","approved":true,"text":"EXAMPLE ONLY. Next step for the demo shop: write the sample checklist."}
+{"id":"ex-005","source":"local-model","approved":false,"text":"EXAMPLE ONLY. Unapproved sample answer; build-dataset must drop this."}
+{"id":"ex-006","source":"supplier","approved":true,"text":"EXAMPLE ONLY. Sample review written by an API model; dropped while the switch is false."}
+{"id":"ex-007","source":"supplier","approved":false,"text":"EXAMPLE ONLY. Another invented supplier record."}
+{"id":"ex-008","text":"EXAMPLE ONLY. Untagged record; counts as supplier and is dropped."}

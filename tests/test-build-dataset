@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Fixture test: supplier switch off -> 0 supplier records; untagged/unapproved local-model dropped."""
+import json, os, subprocess, sys, tempfile
+here = os.path.dirname(os.path.abspath(__file__))
+root = os.path.dirname(here)
+tmp = tempfile.mkdtemp()
+recs = os.path.join(tmp, "r.jsonl")
+rows = [
+ {"id": "t1", "source": "owner", "approved": True, "text": "x"},
+ {"id": "t2", "source": "supplier", "approved": True, "text": "x"},
+ {"id": "t3", "text": "untagged"},
+ {"id": "t4", "source": "local-model", "approved": False, "text": "x"},
+ {"id": "t5", "source": "local-model", "approved": True, "context_sources": ["supplier"], "text": "x"},
+ {"id": "t6", "source": "local-model", "text": "listed approved"},
+]
+open(recs, "w").write("".join(json.dumps(r) + "\n" for r in rows))
+open(recs + ".approved.ids", "w").write("t6\n")
+cfg = os.path.join(tmp, "cfg")
+open(cfg, "w").write("records = %s\ndataset = %s/out.jsonl\nmanifest = %s/m.txt\nuse_supplier = true\n" % (recs, tmp, tmp))
+# use_supplier is true on purpose: docs/TERMS-CHECKED.md is an empty template, so it must still be refused.
+subprocess.run([sys.executable, os.path.join(root, "scripts", "build-dataset"), cfg], check=True, capture_output=True)
+got = {json.loads(l)["id"] for l in open(os.path.join(tmp, "out.jsonl"))}
+assert got == {"t1", "t6"}, got
+print("PASS: kept", sorted(got))

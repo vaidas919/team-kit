@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Run once: for each new inbox file, start one fresh agent session with your configured command.
+Usage: runner <config-file>
+config lines ("name = value"): inbox, seen_file, agent_command, daily_run_cap
+Runs once and exits; schedule it yourself if you want it repeated."""
+import os, subprocess, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lib_selftrain as L
+
+cfg = L.read_config(sys.argv[1])
+inbox, seen_file = cfg["inbox"], cfg.get("seen_file", "seen.txt")
+cap = int(cfg["daily_run_cap"]) if cfg.get("daily_run_cap") else len(os.listdir(inbox))  # no cap unless set
+seen = set(open(seen_file).read().split("\n")) if os.path.exists(seen_file) else set()
+new = [n for n in sorted(os.listdir(inbox)) if n not in seen and not n.startswith(".")]
+for n in new[:cap]:
+    print("waking agent for", n, flush=True)
+    rc = subprocess.call(cfg["agent_command"].split() + [os.path.join(inbox, n)])
+    if rc == 0:  # seen only after an answer was written
+        open(seen_file, "a").write(n + "\n")
+    else:
+        print("no answer for %s (exit %d): will be tried again next run" % (n, rc), flush=True)
+        if rc == 3: break  # daily limit: stop waking others
+if len(new) > cap:
+    print("cap reached: %d item(s) left for the next run" % (len(new) - cap), flush=True)

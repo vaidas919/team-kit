@@ -1,0 +1,38 @@
+# Team kit
+
+Run several headless AI agents as a small team in plain text files: roles, an inbox, a merge gate, a decision lookup, a notes index, and an optional local-model self-training loop.
+
+You are responsible for your own supplier's terms. This kit does not say what they allow. Check yours.
+
+Put your Claude API key in your own environment only, never in this repo.
+
+## Quick start (clone to first answer)
+Needs: Linux/macOS, python3, the `claude` command (Claude Code), and your own API key.
+
+    git clone https://github.com/vaidas919/team-kit team && cd team
+    export ANTHROPIC_API_KEY=...          # your own key, in your own shell only
+    export DAILY_LIMIT_USD=2              # the kit stops for the day at this spend
+    cp config/team.example config/team
+    cp config/self-training.example config/self-training
+    printf 'Say hello in one sentence and name your role.\n' > inbox/001-hello.md
+    scripts/runner config/team            # wakes member-a once for the new file
+    cat cost.log                          # date, member, cost of each session
+
+The first run writes the agent's answer to `outbox/<UTC time>-<member>.md` (the script writes it, the agent only needs its own folder), prints it, and appends to `cost.log`; a second `runner` run does nothing (the file is in `seen.txt`). Run another member with `scripts/start-agent member-b inbox/001-hello.md`.
+
+How it fits together:
+- One folder per member: `members/<name>/` is where that agent works. Its role text is `roles/<name>.md`. Add a member by adding a role file.
+- Rules for everyone: `rules.md` (fill in the owner's name).
+- Money: `DAILY_LIMIT_USD` (default 5) is checked before every session and caps the session itself (`RUN_LIMIT_USD`, default 1). Spend is read from `cost.log`.
+- Model: `KIT_MODEL` (default `claude-haiku-5-5`, the cheapest; a first answer costs well under one US cent). Set a larger model, e.g. `KIT_MODEL=claude-sonnet-5-5`, only for work where the small one's answers are not good enough (code review, long documents).
+- A session that gives no answer (error, refusal, limit) is not marked as seen: the runner tries that file again next time.
+- Tools: members work in their own folder with `--permission-mode acceptEdits`, so a task like "Write hello.py that prints 1 to 5" leaves `hello.py` in `members/<name>/`. To allow more (e.g. running commands), set `KIT_PERMISSION_MODE` (see `claude --help`), preferably together with `KIT_USE_DOCKER=yes`.
+- Container: set `KIT_USE_DOCKER=yes` and `KIT_IMAGE=<image with claude installed>` to run each session in a container (only the kit folder is mounted). Without it the session runs directly on your machine.
+- `scripts/merge-gate examples/status.json` says PASS or why not.
+- `scripts/decision-find examples/decisions.json` (situation on stdin) and `scripts/history-index` look things up before you ask again.
+- `scripts/grep-gate <folder>` finds keys, personal paths and email addresses. Run it before you train or publish. `tests/test-build-dataset` and `tests/test-kit` check the scripts.
+- Self-training (optional): `cp examples/records.jsonl data/records.jsonl`, then see `docs/SELF-TRAINING.md`. Supplier text is off by default. `feed-finished-work` writes to `data/records.jsonl`, never into `examples/`.
+
+Your training data stays out of git (`.gitignore`). Do not publish it.
+
+Licence: MIT, see `LICENSE`. This is an independent project, not made or endorsed by any model supplier.

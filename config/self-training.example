@@ -1,0 +1,15 @@
+# Copy to config/self-training and edit. Lines are "name = value".
+# Missing or unreadable config means every switch below is off.
+use_owner = true
+use_local_model = true
+use_supplier = false
+records = data/records.jsonl
+ask_command = ollama run qwen2.5:7b-instruct
+dataset = dataset/train.jsonl
+manifest = dataset/train.manifest.txt
+weight_owner_correction = 3
+weight_owner = 2
+weight_local_model = 1
+local_runtime_command =
+local_model_name =
+ask_local_advice_only = true

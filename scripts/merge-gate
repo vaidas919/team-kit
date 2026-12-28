@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+"""Merge gate. Reads a plain JSON status file and prints PASS or the reasons it fails.
+Usage: merge-gate <status.json>
+Fields: opened_by, draft, mergeable, head, changes_requested,
+        approvals: [{"by": name, "head": version}], merger"""
+import json, sys
+
+s = json.load(open(sys.argv[1], encoding="utf-8"))
+why = []
+if s.get("draft"):
+    why.append("still a draft")
+if not s.get("mergeable"):
+    why.append("not mergeable")
+if s.get("changes_requested"):
+    why.append("changes requested")
+ok = [a for a in s.get("approvals", []) if a.get("head") == s.get("head") and a.get("by") != s.get("opened_by")]
+if not ok:
+    why.append("no approval of this head by someone who did not open it")
+if s.get("merger") == s.get("opened_by"):
+    why.append("the opener may not merge")
+print("PASS" if not why else "FAIL: " + "; ".join(why))
+sys.exit(0 if not why else 1)

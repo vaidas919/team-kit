@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""Update the local model from the dataset using the runtime YOU installed.
+Checks the supplier switch on its own and refuses supplier records while it is off."""
+import json, os, subprocess, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lib_selftrain as L
+
+cfg = L.read_config(os.path.join(L.ROOT, "config", "self-training"))
+allowed = L.supplier_allowed(cfg)
+path = os.path.join(L.ROOT, cfg.get("dataset", "dataset/train.jsonl"))
+try:
+    rows = [json.loads(l) for l in open(path, encoding="utf-8") if l.strip()]
+except OSError:
+    sys.exit("no dataset: run scripts/build-dataset first")
+bad = [r.get("id") for r in rows if r.get("source") not in ("owner", "local-model") and not allowed]
+if bad:
+    sys.exit("REFUSED: dataset holds supplier records while the switch is off: %s" % bad)
+cmd = cfg.get("local_runtime_command", "")
+if not cmd:
+    sys.exit("set local_runtime_command in config/self-training (your own runtime). Check its model licence.")
+sys.exit(subprocess.call(cmd.split() + [path, cfg.get("local_model_name", "")]))

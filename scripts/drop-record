@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Owner command. drop-record <id>  or  drop-record --source <tag>
+Removes records from the records file and from <file>.approved.ids. Prints what it removed."""
+import json, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lib_selftrain as L
+
+if len(sys.argv) not in (2, 3):
+    sys.exit("usage: drop-record <id> | drop-record --source <tag>")
+by_source = sys.argv[1] == "--source"
+target = sys.argv[2] if by_source else sys.argv[1]
+cfg = L.read_config(os.path.join(L.ROOT, "config", "self-training"))
+path = os.path.join(L.ROOT, cfg.get("records", "examples/records.jsonl"))
+if os.path.isdir(path):
+    sys.exit("folder of records: delete the .json file yourself")
+keep, gone = [], []
+for line in open(path, encoding="utf-8"):
+    if not line.strip():
+        continue
+    rec = json.loads(line)
+    hit = (L.effective_source(rec) == target) if by_source else (rec.get("id") == target)
+    (gone if hit else keep).append(rec)
+open(path, "w", encoding="utf-8").write("".join(json.dumps(r) + "\n" for r in keep))
+ids_file = path + ".approved.ids"
+if os.path.exists(ids_file):
+    gone_ids = {r.get("id") for r in gone}
+    rest = [l for l in open(ids_file, encoding="utf-8") if l.strip() and l.strip() not in gone_ids]
+    open(ids_file, "w", encoding="utf-8").write("".join(rest))
+for r in gone:
+    print("removed", r.get("id"), L.effective_source(r))
+print("removed %d record(s). Run build-dataset to refresh the manifest." % len(gone))

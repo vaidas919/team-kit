@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Build the training dataset and a plain-text manifest.
+Usage: build-dataset [config-file]   (default: config/self-training)"""
+import json, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lib_selftrain as L
+
+cfg_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(L.ROOT, "config", "self-training")
+cfg = L.read_config(cfg_path)
+if L.flag(cfg, "use_supplier") and not L.terms_checked():
+    print("REFUSED: use_supplier is true but docs/TERMS-CHECKED.md has no dated entry. Treated as false.")
+use_supplier = L.supplier_allowed(cfg)
+use = {"owner": L.flag(cfg, "use_owner"), "local-model": L.flag(cfg, "use_local_model"), "supplier": use_supplier}
+
+kept, dropped, weight = {}, {}, {}
+out = []
+for rec, sidecar in L.load_records(os.path.join(L.ROOT, cfg.get("records", "examples/records.jsonl"))):
+    src = L.effective_source(rec)
+    if not use[src]:
+        why = src + ": switch off"
+    elif src == "local-model" and not L.is_approved(rec, sidecar):
+        why = "local-model: not approved"
+    else:
+        why = None
+    if why:
+        dropped[why] = dropped.get(why, 0) + 1
+        continue
+    w = L.weight_of(rec, src, cfg)
+    kept[src] = kept.get(src, 0) + 1
+    weight[src] = weight.get(src, 0) + w
+    out.append({"id": rec.get("id"), "source": src, "weight": w, "text": rec.get("text", "")})
+
+dataset = os.path.join(L.ROOT, cfg.get("dataset", "dataset/train.jsonl"))
+manifest = os.path.join(L.ROOT, cfg.get("manifest", "dataset/train.manifest.txt"))
+os.makedirs(os.path.dirname(dataset), exist_ok=True)
+with open(dataset, "w", encoding="utf-8") as f:
+    for r in out:
+        f.write(json.dumps(r) + "\n")
+lines = ["Dataset manifest (plain text)", "kept records per source (count, total weight):"]
+lines += ["  %s: %d, weight %d" % (s, kept[s], weight[s]) for s in sorted(kept)] or ["  none"]
+lines.append("dropped records (reason: count):")
+lines += ["  %s: %d" % (r, n) for r, n in sorted(dropped.items())] or ["  none"]
+with open(manifest, "w", encoding="utf-8") as f:
+    f.write("\n".join(lines) + "\n")
+print("\n".join(lines))
+if dropped:
+    print("WARNING: %d record(s) dropped. See the manifest." % sum(dropped.values()))

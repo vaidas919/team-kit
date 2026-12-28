@@ -1,0 +1,18 @@
+# Training data and models stay on your machine.
+dataset/
+*.manifest
+*.manifest.txt
+*.gguf
+*.safetensors
+models/
+history.sqlite
+snapshot.json
+cost.log
+data/
+members/
+seen.txt
+inbox/
+outbox/
+config/team
+config/self-training
+__pycache__/
