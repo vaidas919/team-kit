@@ -4,7 +4,7 @@ set -eu; export PATH=@BIN@:/usr/bin:/bin
 B="$HOME/TeamBox/chat-host"; D=(docker --host "@SOCK@")
 "${D[@]}" inspect chat >/dev/null 2>&1 && { "${D[@]}" start chat >/dev/null; exit 0; }
 IN=(); for m in @MEMBERS@; do IN+=(--mount "type=bind,source=$B/in-$m,target=/in/$m,readonly"); done
-"${D[@]}" run -d --name chat --restart unless-stopped -p 127.0.0.1:@CHAT_PORT@:7800 --user "$(id -u):$(id -g)" --cap-drop ALL \
+"${D[@]}" run -d --init --name chat --restart unless-stopped -p 127.0.0.1:@CHAT_PORT@:7800 --user "$(id -u):$(id -g)" --cap-drop ALL \
   --read-only --security-opt no-new-privileges:true --security-opt apparmor=agent-bwrap --security-opt "seccomp=$HOME/TeamBox/profiles/agent-userns-v1.json" \
   --memory 1g --cpus 0.5 --pids-limit 64 --log-opt max-size=1m --log-opt max-file=2 \
   --mount "type=bind,source=$B/app,target=/app,readonly" --mount "type=bind,source=$B/data,target=/data" "${IN[@]}" \

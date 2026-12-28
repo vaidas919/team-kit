@@ -3,7 +3,7 @@ set -u; export PATH=/usr/bin:/bin HOME=@TEAM_HOME@
 [ "$(id -un)" = @TEAM_USER@ ] || { echo "not @TEAM_USER@"; exit 1; }
 LOG=$HOME/TeamBox/shared/team-start.log; S=@TEAM_ROOT@/team-start
 case "${SSH_ORIGINAL_COMMAND:-status}" in
-  start)  k=$(tr -d '[:space:]' < "$HOME/TeamBox/gateway/api.key" 2>/dev/null) || k=
+  start)  k=$(cat "$HOME/TeamBox/gateway/api.key" 2>/dev/null | tr -d '[:space:]')
           [[ $k =~ ^sk-ant-api[A-Za-z0-9_-]{20,200}$ ]] || { echo "Not started: $HOME/TeamBox/gateway/api.key does not hold a Claude API key (it starts with sk-ant-api). Put yours there, chmod 600."; exit 1; }
           if pgrep -u @TEAM_USER@ -f "$S" >/dev/null; then echo "team already running"; exit 0; fi
           echo "=== start $(date -u +%FT%TZ)" >> "$LOG"

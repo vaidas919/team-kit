@@ -21,7 +21,7 @@ finish(){ trap '' INT TERM
   printf '\nDONE (%ss). Members stopped; the chat and its machine stay up.\n' "$(( $(date +%s)-T0 ))"; exit 0; }
 trap finish INT TERM
 
-p 1 "nothing of the team already runs on the Mac"
+p 1 "nothing of the team already runs on this computer"
 pgrep -U @TEAM_USER@ -f '@TEAM_ROOT@/waker' >/dev/null && { echo "STOP: the team already runs"; rm -rf "$TMP"; exit 1; }
 echo "   ok"
 

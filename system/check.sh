@@ -25,8 +25,8 @@ for x in sys.argv[1:]:
     try: socket.create_connection((h,int(p)),2); sys.exit(1)
     except socket.timeout: pass
     except OSError as e: sys.exit(e.errno not in (101,113))' $SPOTS"
-t "start programs in $TEAM_ROOT" test -x "$TEAM_ROOT/team-start"
-if [[ $TEAM_ROOT != "$TEAM_HOME"/* ]]; then t "start programs belong to root" bash -c "[ \$(perl -e 'print((stat shift)[4])' '$TEAM_ROOT/team-start') = 0 ]"; fi
+t "start programs in $TEAM_ROOT (step 8 of install.sh: an administrator copies them)" test -x "$TEAM_ROOT/team-start"
+if [[ $TEAM_ROOT != "$TEAM_HOME"/* ]] && [ -e "$TEAM_ROOT/team-start" ]; then t "start programs belong to root" bash -c "[ \$(perl -e 'print((stat shift)[4])' '$TEAM_ROOT/team-start') = 0 ]"; fi
 for f in "$B/gateway/api.key" "$B/chat-host/secret/password"; do [ ! -e "$f" ] || t "$(basename "$f") is private" bash -c "[ \$(perl -e 'printf q(%o), (stat shift)[2] & 0777' '$f') = 600 ]"; done
 t "safety check lets members start" "$TEAM_HOME/.agent-audit/agent-oversight.sh" --quiet
 [ $BAD = 0 ] && echo "   everything stands" || { echo "   $BAD fault(s)"; exit 1; }
