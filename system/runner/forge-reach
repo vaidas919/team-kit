@@ -1,5 +1,5 @@
 #!/bin/bash
-set -u; export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+set -u; export PATH=@BIN@:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 [ "$(id -un)" = @TEAM_USER@ ] || { echo "   forge-reach: run as @TEAM_USER@"; exit 1; }
 export HOME=@TEAM_HOME@
 IMG=docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
@@ -7,8 +7,8 @@ LGWS="172.18.0.3 172.18.0.4 172.18.0.5 172.18.0.6 172.18.0.7 172.18.0.30"; VER=4
 TNET=try-model-net; TSUB=10.213.47.0/29; TFIP=10.213.47.2; TMIP=10.213.47.3
 AIP=172.18.0.12; EIP=172.19.0.12; GWS="172.18.0.3 172.18.0.4 172.18.0.5 172.18.0.6"
 DC=$(mktemp -d "${TMPDIR:-/tmp}/forge-reach.XXXXXX") || exit 1; trap 'rm -rf "$DC"' EXIT
-D(){ DOCKER_CONFIG="$DC" DOCKER_HOST=unix://$HOME/.colima/team-vm/docker.sock docker "$@"; }
-VMF(){ colima ssh -p team-vm -- sudo iptables "$@"; }
+D(){ DOCKER_CONFIG="$DC" DOCKER_HOST=@SOCK@ docker "$@"; }
+VMF(){ @TEAM_ROOT@/machine run iptables "$@"; }
 allow(){ VMF -C DOCKER-USER "$@" 2>/dev/null || VMF -I DOCKER-USER 1 "$@" || { echo "   forge-reach: could not add a firewall allow in the VM"; exit 1; }; }
 GM=com.docker.network.bridge.gateway_mode_ipv4
 mknet(){
@@ -43,10 +43,10 @@ for ip in $LGWS; do
   allow -s $ip/32 -d $AIP/32 -p tcp --dport 11434 -j ACCEPT
   allow -s $AIP/32 -d $ip/32 -p tcp --sport 11434 -m conntrack --ctstate ESTABLISHED -j ACCEPT
 done
-allow -s $EIP/32 -d 192.168.5.2/32 -p tcp --dport @FORGE_PORT@ -j ACCEPT
-allow -s $EIP/32 -d 192.168.5.2/32 -p tcp --dport @WINDOW_PORT@ -j ACCEPT
-allow -s 192.168.5.2/32 -d $EIP/32 -p tcp --sport @WINDOW_PORT@ -m conntrack --ctstate ESTABLISHED -j ACCEPT
-allow -s 192.168.5.2/32 -d $EIP/32 -p tcp --sport @FORGE_PORT@ -m conntrack --ctstate ESTABLISHED -j ACCEPT
+allow -s $EIP/32 -d @FORGE_IP@/32 -p tcp --dport @FORGE_IN@ -j ACCEPT
+allow -s $EIP/32 -d @HOST_IP@/32 -p tcp --dport @WINDOW_PORT@ -j ACCEPT
+allow -s @HOST_IP@/32 -d $EIP/32 -p tcp --sport @WINDOW_PORT@ -m conntrack --ctstate ESTABLISHED -j ACCEPT
+allow -s @FORGE_IP@/32 -d $EIP/32 -p tcp --sport @FORGE_IN@ -m conntrack --ctstate ESTABLISHED -j ACCEPT
 if D inspect fwd-forge >/dev/null 2>&1; then
   [ "$(D inspect -f '{{index .Config.Labels "team"}}' fwd-forge)" = forge ] || { echo "   forge-reach: a container named fwd-forge exists and is not ours; not touched"; exit 1; }
   [ "$(D inspect -f '{{.State.Running}} {{index .Config.Labels "ver"}}' fwd-forge)" = "true $VER" ] && RUNNING=1
@@ -69,7 +69,7 @@ def pipe(a, b):
             except OSError: pass
 def handle(c, addr):
     if addr[0] not in OK: c.close(); return
-    try: u = socket.create_connection(("192.168.5.2", @FORGE_PORT@), timeout=10); u.settimeout(None)
+    try: u = socket.create_connection(("@FORGE_IP@", @FORGE_IN@), timeout=10); u.settimeout(None)
     except OSError: c.close(); return
     t = threading.Thread(target=pipe, args=(c, u), daemon=True)
     try: t.start()
@@ -88,7 +88,7 @@ class Model(http.server.BaseHTTPRequestHandler):
         if not who or self.path not in ("/api/generate", "/api/chat", "/api/embed") or not 0 < n <= 1 << 20: return self.out(403, b'{"error":"not allowed here"}')
         if who == "memory" and self.path != "/api/embed": return self.out(403, b'{"error":"not allowed here"}')
         try:
-            b = self.rfile.read(n); u = http.client.HTTPConnection("192.168.5.2", @WINDOW_PORT@, timeout=500)
+            b = self.rfile.read(n); u = http.client.HTTPConnection("@HOST_IP@", @WINDOW_PORT@, timeout=500)
             u.request("POST", self.path, b, {"Content-Type": "application/json", "X-Team-Member": who}); r = u.getresponse(); a = r.read((1 << 22) + 1); u.close()
         except (OSError, http.client.HTTPException): return self.out(502, b'{"error":"the local model on the Mac does not answer; it runs while the team runs"}')
         self.out(r.status, a)

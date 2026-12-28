@@ -1,7 +1,7 @@
 #!/bin/bash
 # Makes the chat container once; the start program only starts and stops it.
-set -eu; export PATH=/opt/homebrew/bin:/usr/bin:/bin
-B="$HOME/TeamBox/chat-host"; D=(docker --host "unix://$HOME/.colima/team-vm/docker.sock")
+set -eu; export PATH=@BIN@:/usr/bin:/bin
+B="$HOME/TeamBox/chat-host"; D=(docker --host "@SOCK@")
 "${D[@]}" inspect chat >/dev/null 2>&1 && { "${D[@]}" start chat >/dev/null; exit 0; }
 IN=(); for m in @MEMBERS@; do IN+=(--mount "type=bind,source=$B/in-$m,target=/in/$m,readonly"); done
 "${D[@]}" run -d --name chat --restart unless-stopped -p 127.0.0.1:@CHAT_PORT@:7800 --user "$(id -u):$(id -g)" --cap-drop ALL \

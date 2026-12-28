@@ -12,7 +12,7 @@ MEMBERS = {"builder", "maker", "reviewer", "lead"}; KEEP = ROOT + "/updates"; OU
 HOMES = ("builder-home", "maker-home", "reviewer-home", "lead-home")
 # name in programs/mac/ : (owner, mode, places). "root" files start or drive the team and stay out of its reach; "team" files are written as the team's own account.
 FILES = {**{n: ("root", 0o644, [f"{ROOT}/{n}"]) for n in ("waker.py", "door.py", "members")},
-         **{n: ("root", 0o755, [f"{ROOT}/{n}"]) for n in ("team-start", "team-ctl", "memory-start", "memory-feed", "forge-reach")},
+         **{n: ("root", 0o755, [f"{ROOT}/{n}"]) for n in ("team-start", "team-ctl", "memory-start", "memory-feed", "forge-reach", "machine")},
          **{n: ("team", 0o700, [f"{HOME}/bin/{n}"]) for n in ("start-builder", "start-maker", "start-reviewer", "start-lead", "start-architect")},
          "review": ("team", 0o755, [f"{BOX}/{h}/review" for h in HOMES]), "merge": ("team", 0o755, [f"{BOX}/team-tools/{m}/merge" for m in sorted(MEMBERS | {"architect"})]),
          "gateway.py": ("team", 0o644, [f"{BOX}/gateway/gateway.py"])}
@@ -145,7 +145,7 @@ def comes_up():
 def gates(files):
     """a new gateway.py: the members' small gateways are removed; the launchers make them again with the new file at the next start of a member. -> what is wrong, or \"\""""
     if "gateway.py" not in files: return ""
-    D = ("/usr/bin/env", f"DOCKER_HOST=unix://{HOME}/.colima/codex-sandbox/docker.sock", "/opt/homebrew/bin/docker")
+    D = ("/usr/bin/env", "DOCKER_HOST=@SOCK@", "@DOCKER@")
     as_user(TEAM, *D, "rm", "-f", *GATES, t=90); c, o, e = as_user(TEAM, *D, "ps", "-a", "--format", "{{.Names}}")
     if c: return "could not see whether the old gateways are gone: " + e[-200:]
     left = sorted(set(o.decode("utf-8", "replace").split()) & set(GATES)); return "old gateways still run: " + ", ".join(left) if left else ""

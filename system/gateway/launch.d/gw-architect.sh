@@ -1,5 +1,5 @@
-: "${DOCKER_CONTEXT:=colima-team-vm}"; : "${EGRESS_PROXY=172.18.0.10:3129}"
-D=(/opt/homebrew/bin/docker --context "$DOCKER_CONTEXT")
+: "${TEAM_SOCK:=@SOCK@}"; : "${EGRESS_PROXY=172.18.0.10:3129}"
+D=(@DOCKER@ --host "$TEAM_SOCK")
 "${D[@]}" ps -a --format '{{.Names}}' | grep -qx gw-architect && { echo "gw-architect already exists; caller stops/removes first"; exit 1; }
 "${D[@]}" run -d --init --name gw-architect --label role=api-gateway --label gateway-for=architect --network agents --ip 172.18.0.7 \
   --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges=true --read-only \

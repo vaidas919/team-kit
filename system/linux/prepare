@@ -1,0 +1,33 @@
+#!/bin/bash
+# Linux and WSL2, once, by an administrator:   sudo system/linux/prepare [TEAM-USER]
+# Installs Docker and small tools from Ubuntu 24.04 or newer, makes the user the team runs as (default: team) and gives it Docker.
+# Use a computer, a virtual machine or a WSL distribution that is there for the team only: who may use Docker can do anything on that system.
+set -euo pipefail; U=${1:-team}; say(){ printf '\n[%s/5] %s (%ss)\n' "$1" "$2" "$SECONDS"; }; die(){ echo "STOP: $*" >&2; exit 1; }
+[ "$(uname -s)" = Linux ] || die "this is for Linux and WSL2; a Mac needs no preparation"
+[ "$(id -u)" = 0 ] || die "run it with sudo"; . /etc/os-release; [ "${ID:-}" = ubuntu ] && dpkg --compare-versions "${VERSION_ID:-0}" ge 24.04 || die "this kit needs Ubuntu 24.04 or newer; this is ${PRETTY_NAME:-unknown}"
+[[ $U =~ ^[a-z][a-z0-9-]{0,30}$ ]] && [ "$U" != root ] || die "not a good user name: $U"
+WSL=; grep -qi microsoft /proc/version && WSL=1
+say 1 "look at this system"
+if [ -n "$WSL" ] && [ "$(ps -o comm= -p 1)" != systemd ]; then
+  grep -qs '^systemd=true' /etc/wsl.conf || printf '\n[boot]\nsystemd=true\n' >> /etc/wsl.conf
+  die "WSL was running without systemd. It is switched on now: run 'wsl --shutdown' in Windows, open this distribution again, and run this script again."; fi
+if command -v docker >/dev/null && docker version 2>/dev/null | grep -q "Docker Desktop"; then die "this is Docker Desktop. Switch its WSL integration off for this distribution: the firewall needs Docker inside it"; fi
+if command -v docker >/dev/null && [ -n "$(docker ps -aq 2>/dev/null)" ] && [ ! -e /etc/docker/team-machine ]; then die "Docker already has containers here. The team's firewall would change them; use a system of its own."; fi
+m=$(awk '/^MemTotal/{print int($2/1048576+0.5)}' /proc/meminfo); [ "$m" -ge 11 ] || echo "   note: $m GB memory; about 12 are needed to run all members and the local model at the same time"
+echo "   ok"
+say 2 "install tools"
+export DEBIAN_FRONTEND=noninteractive; apt-get update -q >/dev/null
+apt-get install -y -q ca-certificates curl git python3 nodejs openssl perl lsof procps iproute2 iptables netcat-openbsd zstd docker.io docker-buildx bubblewrap socat | tail -1
+say 3 "set up Docker"
+W='{ "icc": false, "ip": "127.0.0.1", "no-new-privileges": true, "log-driver": "json-file", "log-opts": { "max-size": "10m", "max-file": "3" } }'
+if [ ! -e /etc/docker/daemon.json ]; then mkdir -p /etc/docker; echo "$W" > /etc/docker/daemon.json
+elif [ "$(cat /etc/docker/daemon.json)" != "$W" ]; then die "/etc/docker/daemon.json has settings of its own. It needs: $W"; fi
+: > /etc/docker/team-machine; systemctl enable -q docker; systemctl restart docker; docker version >/dev/null || die "Docker does not answer"
+say 4 "local model program"
+if command -v ollama >/dev/null; then echo "   Ollama is here"; systemctl disable -q --now ollama 2>/dev/null || true
+else echo "   Ollama is not installed. Install it from https://ollama.com/download/linux, then run this script again (the team starts it itself; its own service gets switched off)."; MISS=1; fi
+say 5 "user $U"
+id "$U" >/dev/null 2>&1 || { useradd -m -s /bin/bash "$U"; echo "   made"; }
+usermod -aG docker "$U"; H=$(getent passwd "$U" | cut -d: -f6); chmod 700 "$H"
+for h in /home/*/; do h=${h%/}; [ "$h" = "$H" ] || { p=$(stat -c %a "$h"); [ "${p: -1}" = 0 ] || { chmod o-rwx "$h"; echo "   closed $h to other users"; }; }; done
+echo; [ -z "${MISS:-}" ] && echo "DONE (${SECONDS}s). Now: sudo -iu $U, clone the kit there, and run system/install.sh" || { echo "NOT DONE: Ollama is missing (above)"; exit 1; }

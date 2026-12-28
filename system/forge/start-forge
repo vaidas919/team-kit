@@ -1,11 +1,14 @@
 #!/bin/bash
-# The team's own code server (Forgejo), on this Mac only. No mail, no sign-up, no Actions, no git hooks.
-set -eu; export PATH=/opt/homebrew/bin:/usr/bin:/bin
-D=(docker --host "unix://$HOME/.colima/team-vm/docker.sock")
-"${D[@]}" inspect forgejo >/dev/null 2>&1 && { "${D[@]}" start forgejo >/dev/null; exit 0; }
+# The team's own code server (Forgejo), on this computer only. No mail, no sign-up, no Actions, no git hooks.
+set -eu; export PATH=@BIN@:/usr/bin:/bin
+D=(docker --host "@SOCK@")
+"${D[@]}" inspect forgejo >/dev/null 2>&1 && "${D[@]}" start forgejo >/dev/null ||
 "${D[@]}" run -d --name forgejo --restart unless-stopped -p 127.0.0.1:@FORGE_PORT@:3000 -v forgejo-data:/data \
   -e USER_UID=1000 -e USER_GID=1000 -e FORGEJO__database__DB_TYPE=sqlite3 -e FORGEJO__security__INSTALL_LOCK=true \
   -e FORGEJO__security__DISABLE_GIT_HOOKS=true -e FORGEJO__service__DISABLE_REGISTRATION=true -e FORGEJO__service__REQUIRE_SIGNIN_VIEW=true \
   -e FORGEJO__server__DOMAIN=localhost -e FORGEJO__server__ROOT_URL=http://localhost:@FORGE_PORT@/ -e FORGEJO__server__HTTP_PORT=3000 -e FORGEJO__server__DISABLE_SSH=true \
   -e FORGEJO__repository__DEFAULT_PRIVATE=private -e FORGEJO__repository__ENABLE_PUSH_CREATE_USER=false -e FORGEJO__repository__ENABLE_PUSH_CREATE_ORG=false \
   -e FORGEJO__mailer__ENABLED=false -e FORGEJO__actions__ENABLED=false @FIMG@ >/dev/null
+# Linux: members come over an inner network, not over this computer. Looked at on every run
+[ "@OS@" = mac ] || "${D[@]}" inspect -f '{{range $n, $x := .NetworkSettings.Networks}}{{$n}}={{$x.IPAMConfig.IPv4Address}} {{end}}' forgejo 2>/dev/null | grep -q 'egress-out=@FORGE_IP@ ' || {
+  "${D[@]}" network disconnect -f egress-out forgejo 2>/dev/null || true; "${D[@]}" network connect --ip @FORGE_IP@ egress-out forgejo; }

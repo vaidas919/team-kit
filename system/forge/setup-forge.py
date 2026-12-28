@@ -6,7 +6,7 @@ HOME, PORT, SRC, MEMBERS = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
 B = HOME + "/TeamBox"; URL = f"http://127.0.0.1:{PORT}"; KEYS = HOME + "/.team-keys"; os.makedirs(KEYS, mode=0o700, exist_ok=True)
 OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 def cli(*a):
-    p = subprocess.run(["docker", "--host", f"unix://{HOME}/.colima/team-vm/docker.sock", "exec", "-u", "git", "forgejo", "forgejo", *a], capture_output=True, text=True)
+    p = subprocess.run(["docker", "--host", (os.environ["SOCK"]), "exec", "-u", "git", "forgejo", "forgejo", *a], capture_output=True, text=True)
     return p.returncode, p.stdout.strip(), p.stderr.strip()
 def api(method, path, body=None, ok=(200, 201, 204), auth=None):
     r = urllib.request.Request(URL + "/api/v1" + path, json.dumps(body).encode() if body is not None else None, {"Content-Type": "application/json", "Authorization": auth or AUTH}, method=method)

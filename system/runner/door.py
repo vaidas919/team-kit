@@ -1,8 +1,8 @@
 import fcntl, hashlib, http.client, json, os, re, secrets, select, shutil, signal, stat, subprocess, sys, time, urllib.request
 HOME = os.environ.get("DOOR_HOME", "@TEAM_HOME@"); BOX = HOME + "/TeamBox"; SHARED = BOX + "/shared"
 STATE = HOME + "/.team-runner/door"; LOG = BOX + "/chat-host/data/messages.jsonl"; KEYF = HOME + "/.team-keys/forgejo"
-TRIES = int(os.environ.get("DOOR_TRIES", "45")); DOCKER = os.environ.get("DOOR_DOCKER", "/opt/homebrew/bin/docker"); FORGE = os.environ.get("DOOR_FORGE", "http://127.0.0.1:@FORGE_PORT@")
-ENV = {"PATH": "/opt/homebrew/bin:/usr/bin:/bin", "HOME": HOME, "DOCKER_HOST": f"unix://{HOME}/.colima/team-vm/docker.sock"}
+TRIES = int(os.environ.get("DOOR_TRIES", "45")); DOCKER = os.environ.get("DOOR_DOCKER", "@DOCKER@"); FORGE = os.environ.get("DOOR_FORGE", "http://127.0.0.1:@FORGE_PORT@")
+ENV = {"PATH": "@BIN@:/usr/bin:/bin", "HOME": HOME, "DOCKER_HOST": "@SOCK@"}
 MEMBERS = {"builder", "maker", "reviewer", "lead"}
 PROGREPO = "team-handbook"
 MODELNET = "try-model-net"; MODELSUBNET = "10.213.47.0/29"; MODELIP = "10.213.47.3"
@@ -255,7 +255,7 @@ def approved(n, what):
                  + f". Each approval has in its text, for each of these files ({', '.join(new)}), a line of its own: install FILE from SHA256 to SHA256, the first of the file that runs now, the second of the new one (or the word none if nothing runs yet). The reviewer compares these two files themselves, all of it, and works out both checksums from the files they compared; never from a message or a page. A forgotten line needs a new approval, editing does not count")
     return p, head, ok, new
 PUBKEY = os.environ.get("DOOR_PUBKEY", HOME + "/.team-keys/backup-public.pem")
-BACKUP_OUT = os.environ.get("DOOR_BACKUP_OUT", "/Users/Shared"); OPTIONAL = os.environ.get("DOOR_OPTIONAL_FILE", HOME + "/.team-keys/backup-optional.txt")
+BACKUP_OUT = os.environ.get("DOOR_BACKUP_OUT", "@DROP_DIR@"); OPTIONAL = os.environ.get("DOOR_OPTIONAL_FILE", HOME + "/.team-keys/backup-optional.txt")
 INDEX = os.environ.get("DOOR_INDEX", BOX + "/memory/record")
 BASH = os.environ.get("DOOR_BASH", "/bin/bash")
 def pinned(path, want, cap, what):
@@ -294,7 +294,7 @@ def backup(r):
     if not os.path.isfile(PUBKEY) or os.path.islink(PUBKEY): raise No("the public key file is not there: nothing was run")
     if not os.path.isdir(BACKUP_OUT): raise No("the output folder is not there")
     d = f"{STATE}/backup-{secrets.token_hex(4)}"; os.makedirs(d, 0o700); f = d + "/run.sh"
-    env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin", "HOME": HOME, "PUBKEY": PUBKEY, "OUT": BACKUP_OUT, "LC_ALL": "C"}
+    env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin:@BIN@", "HOME": HOME, "PUBKEY": PUBKEY, "OUT": BACKUP_OUT, "LC_ALL": "C"}
     if os.path.isfile(OPTIONAL) and not os.path.islink(OPTIONAL):
         if time.time() - os.stat(OPTIONAL).st_mtime > DAY: raise No("the optional-files list is older than a day: nothing was run (make it fresh, so an old file is not packed again unseen)")
         env["OPTIONAL_FILE"] = OPTIONAL
@@ -369,7 +369,7 @@ def trymodel(r):
     return f"stopped after {secs} seconds\n{o}" if c == 137 else f"exit {c}\n{o}"
 def sizes(r):
     """Read-only. Fixed folders and fixed commands; nothing from the request (r) is read."""
-    AREAS = {"vms": HOME + "/.colima", "team": BOX, "models": HOME + "/.ollama", "backups": BOX + "/backups"}
+    AREAS = {"vms": "@VM_DATA@", "team": BOX, "models": HOME + "/.ollama", "backups": BOX + "/backups"}
     def du_kb(p):
         try:
             c = subprocess.run(["/usr/bin/du", "-sk", p], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, env=ENV)

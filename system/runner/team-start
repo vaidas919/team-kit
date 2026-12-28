@@ -1,5 +1,5 @@
 #!/bin/bash
-set -u; set -f; export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; umask 022
+set -u; set -f; export PATH=@BIN@:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; umask 022
 [ "$(id -un)" = @TEAM_USER@ ] || { echo "Run this as @TEAM_USER@."; exit 1; }
 export HOME=@TEAM_HOME@
 HERE=@TEAM_ROOT@; T0=$(date +%s); N=5; FAIL=0
@@ -9,7 +9,7 @@ LAUNCHERS=$(awk '!/^#/ && NF==3 && $1 ~ /^[a-z][a-z]+$/ && $3 ~ /^[a-z0-9-]+$/ {
 MRE=$(echo "$MEMBERS" | tr ' ' '|')
 p(){ printf '\n[%s/%s] %s (%ss)\n' "$1" "$N" "$2" "$(( $(date +%s)-T0 ))"; }
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/team-start.XXXXXX") || exit 1; chmod 755 "$TMP"
-D(){ DOCKER_CONFIG="$TMP/dc" DOCKER_HOST=unix://$HOME/.colima/team-vm/docker.sock docker "$@"; }
+D(){ DOCKER_CONFIG="$TMP/dc" DOCKER_HOST=@SOCK@ docker "$@"; }
 mkdir -p "$TMP/dc"
 fail(){ echo "   CHECK FAIL: $*"; FAIL=1; }
 stop_members(){ for a in $MEMBERS; do for c in $(D ps -q --filter "name=^${a}-" 2>/dev/null) $(D ps -q --filter "label=agent=$a" 2>/dev/null); do
@@ -18,16 +18,16 @@ WK=""
 finish(){ trap '' INT TERM
   [ -n "$WK" ] && { kill -INT "$WK" 2>/dev/null; i=0; while kill -0 "$WK" 2>/dev/null && [ $i -lt 60 ]; do sleep 1; i=$((i+1)); done; }
   stop_members; rm -rf "$TMP"
-  printf '\nDONE (%ss). Members stopped; the chat and the VM stay up (colima stop team-vm stops them).\n' "$(( $(date +%s)-T0 ))"; exit 0; }
+  printf '\nDONE (%ss). Members stopped; the chat and its machine stay up.\n' "$(( $(date +%s)-T0 ))"; exit 0; }
 trap finish INT TERM
 
 p 1 "nothing of the team already runs on the Mac"
 pgrep -U @TEAM_USER@ -f '@TEAM_ROOT@/waker' >/dev/null && { echo "STOP: the team already runs"; rm -rf "$TMP"; exit 1; }
 echo "   ok"
 
-p 2 "start the team's VM team-vm"
-colima list 2>/dev/null | grep -Eq '^team-vm +Running' && echo "   already running" || colima start team-vm 2>&1 | tail -3
-colima list 2>/dev/null | grep -Eq '^team-vm +Running' || { echo "STOP: team-vm is not running"; rm -rf "$TMP"; exit 1; }
+p 2 "start the team's machine"
+"$HERE/machine" up   # also puts back any missing firewall rule
+"$HERE/machine" ok || { echo "STOP: the team's machine is not running"; rm -rf "$TMP"; exit 1; }
 
 p 3 "keep only the chat and the gateways running"
 ALLOWED=" chat api-gateway egress-proxy gw-builder gw-maker gw-reviewer gw-lead gw-architect memory memory-embed fwd-forge forgejo "
@@ -47,11 +47,11 @@ for c in $out; do case "$ALLOWED" in *" $c "*) ;; *) continue;; esac
 echo " $out " | tr '\n' ' ' | grep -q ' chat ' || fail "the chat container is not running"
 [ $FAIL = 0 ] || { echo "STOP: a check failed (above); nothing of the team started"; rm -rf "$TMP"; exit 1; }
 D restart -t 10 chat >/dev/null && echo "   chat restarted (clears its login lock; messages are kept)" || { echo "STOP: could not restart the chat"; rm -rf "$TMP"; exit 1; }
-for k in 1 2 3 4 5 6 7 8 9 10; do /usr/bin/nc -z -G 3 127.0.0.1 @CHAT_PORT@ 2>/dev/null && break; sleep 3; done
-/usr/bin/nc -z -G 3 127.0.0.1 @CHAT_PORT@ 2>/dev/null || { echo "STOP: nothing listens on 127.0.0.1:@CHAT_PORT@"; rm -rf "$TMP"; exit 1; }
+for k in 1 2 3 4 5 6 7 8 9 10; do nc -z -w 3 127.0.0.1 @CHAT_PORT@ 2>/dev/null && break; sleep 3; done
+nc -z -w 3 127.0.0.1 @CHAT_PORT@ 2>/dev/null || { echo "STOP: nothing listens on 127.0.0.1:@CHAT_PORT@"; rm -rf "$TMP"; exit 1; }
 echo "   chat answers on http://127.0.0.1:@CHAT_PORT@"
 CHD=$HOME/TeamBox/chat-host
-for k in password viewer-password; do echo "   chat login file secret/$k: $(stat -f '%Sm, %z bytes' "$CHD/secret/$k" 2>/dev/null || echo missing)"; done
+for k in password viewer-password; do echo "   chat login file secret/$k: $([ -s "$CHD/secret/$k" ] && echo there || echo missing)"; done
 echo "   chat app's login code (password, login, session, cookie, auth lines):"
 grep -rnE -i 'password|login|session|cookie|auth' "$CHD/app" --include='*.js' --include='*.mjs' --exclude-dir=node_modules 2>/dev/null | head -30 | awk '{c=$0; sub(/^[^:]*:[^:]*:/,"",c); sub(/[:=\047"`].*/,"(rest hidden)",c); split($0,f,":"); print "     " f[1] ":" f[2] ": " substr(c,1,80)}'
 "$HERE/memory-start" || echo "   team memory did not start (above); the team starts without it"

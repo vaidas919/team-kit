@@ -1,0 +1,49 @@
+#!/bin/bash
+# The machine the containers run in, the same three words on every system:
+#   machine up        start it (firewall included)      machine ok   does it run?      machine run CMD ...   run a command in it as its administrator
+# On a Mac it is a virtual machine (colima). On Linux and WSL2 it is this computer itself: Docker runs here, so use a computer, a virtual machine or a
+# WSL distribution that is there for the team only.
+set -u; export PATH=@BIN@:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+IMG=docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+if [ "@OS@" = mac ]; then
+  case "${1:-}" in
+    up) colima list 2>/dev/null | grep -Eq '^team-vm +Running' || colima start team-vm 2>&1 | tail -3; "$0" ok;;
+    ok) colima list 2>/dev/null | grep -Eq '^team-vm +Running';;
+    run) shift; exec colima ssh -p team-vm -- sudo -n "$@" </dev/null;;
+    *) echo "use: machine up | ok | run CMD"; exit 2;; esac; exit
+fi
+D(){ docker --host @SOCK@ "$@"; }
+# Who may use Docker is an administrator of this computer anyway; this only makes it explicit, without a password in between.
+asroot(){ D run --rm --name "machine-$$-$RANDOM" --privileged --pid=host --network none --entrypoint nsenter "$IMG" -t 1 -m -u -i -n -- "$@" </dev/null; }
+case "${1:-}" in
+  ok) D version >/dev/null 2>&1 && ip -4 addr show dev lo 2>/dev/null | grep -q ' @HOST_IP@/32 ' && [ -e /run/team-machine ];;
+  run) shift; asroot "$@";;
+  up) D version >/dev/null 2>&1 || { echo "   Docker does not answer. Is it started (sudo systemctl start docker), and are you in the group docker (log in again after linux/prepare)?"; exit 1; }
+      asroot /bin/sh -c "$(cat <<'S'
+set -eu
+command -v iptables >/dev/null || { echo "iptables is missing"; exit 1; }
+ip addr show dev lo | grep -q ' @HOST_IP@/32 ' || ip addr add @HOST_IP@/32 dev lo      # where containers find the few services of this computer they may use
+[ ! -d /proc/sys/net/bridge ] && modprobe br_netfilter 2>/dev/null || true
+[ ! -e /proc/sys/net/bridge/bridge-nf-call-iptables ] || echo 1 > /proc/sys/net/bridge/bridge-nf-call-iptables      # rules also hold between two containers
+iptables -N DOCKER-USER 2>/dev/null || true; iptables -N TEAM-IN 2>/dev/null || true
+rules(){ # $1: C = are they all there, D = take away, I = put first; the last line ends up on top
+  r(){ iptables -$W "$@" 2>/dev/null || [ $W = D ]; }; W=$1
+  r DOCKER-USER -d 192.168.0.0/16 -j DROP && r DOCKER-USER -d 172.16.0.0/12 -j DROP && r DOCKER-USER -d 10.0.0.0/8 -j DROP &&
+  r DOCKER-USER -d 169.254.0.0/16 -j DROP && r DOCKER-USER -d @HOST_IP@ -j DROP &&
+  r DOCKER-USER -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT &&
+  r DOCKER-USER -s 172.18.0.0/16 -d 172.18.0.10 -p tcp --dport 3129 -j ACCEPT &&
+  # from a container to this computer itself: only the window to the local model; from another computer to that address: nothing
+  r TEAM-IN -j DROP && r TEAM-IN -d @HOST_IP@ -p tcp --dport @WINDOW_PORT@ -j ACCEPT && r TEAM-IN -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT &&
+  r INPUT -d @HOST_IP@ ! -i lo -j DROP && r INPUT -i docker0 -j TEAM-IN && r INPUT -i br-+ -j TEAM-IN; }
+# something is missing: build all of it again. The rules of the running helpers go too; team start puts them back
+rules C || { rules D; iptables -F TEAM-IN; iptables -F DOCKER-USER; rules I; }
+if command -v ip6tables >/dev/null && ip6tables -L INPUT -n >/dev/null 2>&1; then
+  for i in docker0 br-+; do ip6tables -C INPUT -i $i -j DROP 2>/dev/null || ip6tables -I INPUT 1 -i $i -j DROP; done; fi
+if [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser >/dev/null; then
+  cp @TEAM_HOME@/TeamBox/profiles/agent-bwrap.apparmor /etc/apparmor.d/agent-bwrap; apparmor_parser -r /etc/apparmor.d/agent-bwrap; fi
+: > /run/team-machine
+S
+)" || { echo "   the firewall could not be set (above); nothing may start"; exit 1; }
+      "$0" ok;;
+  *) echo "use: machine up | ok | run CMD"; exit 2;;
+esac

@@ -1,6 +1,6 @@
 #!/bin/bash
 set -eu
-export PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
+export PATH=@BIN@:/usr/bin:/bin:/usr/sbin:/sbin
 
 [ "$(id -un)" = @TEAM_USER@ ] &&
 [ "$HOME" = @TEAM_HOME@ ] || {
@@ -33,7 +33,7 @@ if [ -t 0 ] && [ -t 1 ]; then
   terminal="-it"
 fi
 
-GW=(/opt/homebrew/bin/docker --host "unix://$HOME/.colima/team-vm/docker.sock")
+GW=(@DOCKER@ --host "@SOCK@")
 [ -s "$HOME/TeamBox/gateway/api.key" ] || { echo "No API key: put your own Claude API key into $HOME/TeamBox/gateway/api.key (mode 600)."; exit 1; }
 AGTOK=(--env ANTHROPIC_API_KEY=held-by-gateway)
 if [ "$("${GW[@]}" inspect -f '{{.State.Running}}' gw-reviewer 2>/dev/null)" != "true" ]; then
@@ -43,8 +43,8 @@ sleep 1
 fi
 MOD=(); m=$(head -n 1 "$HOME/TeamBox/gateway/model.reviewer" 2>/dev/null || true)
 case "$m" in claude-haiku-5-5|claude-sonnet-5-5|claude-sonnet-5-6) MOD=(--env "ANTHROPIC_DEFAULT_SONNET_MODEL=$m") ;; esac
-exec /opt/homebrew/bin/docker \
-  --host "unix://$HOME/.colima/team-vm/docker.sock" \
+exec @DOCKER@ \
+  --host "@SOCK@" \
   run --rm --init ${terminal} \
   --name "reviewer-$(date -u +%Y%m%dT%H%M%SZ)-$$" \
   --label agent=reviewer \

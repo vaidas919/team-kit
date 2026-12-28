@@ -1,31 +1,33 @@
 #!/bin/bash
-# Builds the whole team on an empty Mac: virtual machine, images, networks, code server, chat, memory, local model, members.
-# Run it in the team's own Mac account:   system/install.sh            (running it again repairs and updates; data is kept)
+# Builds the whole team on an empty Mac, Linux system or WSL2 distribution: virtual machine (Mac), images, networks, code server, chat, memory, local model, members.
+# Linux and WSL2: an administrator runs linux/prepare first. Run this in the team's own account:   system/install.sh            (running it again repairs and updates; data is kept)
 set -euo pipefail; export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; umask 022
 S=$(cd "$(dirname "$0")" && pwd); cd "$S"; T0=$SECONDS; N=9
 say(){ printf '\n[%s/%s] %s (%ss)\n' "$1" "$N" "$2" "$((SECONDS-T0))"; }
 die(){ echo "STOP: $*" >&2; exit 1; }
 CONF=${TEAM_CONF:-$S/team.conf}; [ -f "$CONF" ] || cp "$S/team.conf.example" "$CONF"; . "$CONF"
 NAMES=$S/names; [ -f "$NAMES" ] || cp "$S/names.example" "$NAMES"; ./apply-names "$NAMES" >/dev/null || exit 1
-. "$S/images/pins"; MEMBERS="architect lead builder maker reviewer"; B=$TEAM_HOME/TeamBox; U=$(id -un)
+. "$S/images/pins"; . "$S/platform.sh"; MEMBERS="architect lead builder maker reviewer"; B=$TEAM_HOME/TeamBox; U=$(id -un)
 ( while sleep 15; do printf '  ... still working (%ss)\n' "$((SECONDS-T0))"; done ) & HB=$!; trap 'kill $HB 2>/dev/null || true' EXIT
 
-say 1 "check this Mac"
-[ "$(uname -s)/$(uname -m)" = Darwin/arm64 ] || die "this recipe is for a Mac with Apple silicon"
+say 1 "check this computer"
+case "$OS/$(uname -m)" in mac/arm64|linux/x86_64|linux/aarch64) ;; *) die "this recipe is for a Mac with Apple silicon, or 64-bit Linux and WSL2";; esac
 [ "$(id -u)" != 0 ] || die "run it as the team's own account, not as root"
 [ "$HOME" = "$TEAM_HOME" ] || die "TEAM_HOME in team.conf is not the home of this account"
 for v in "$TEAM_HOME" "$TEAM_ROOT" "$DROP_DIR"; do [[ $v =~ ^/[A-Za-z0-9._/-]+$ ]] || die "a folder in team.conf has a space or an odd sign: $v"; done
 for v in "$CHAT_PORT" "$FORGE_PORT" "$WINDOW_PORT" "$MODEL_PORT" "$VM_CPUS" "$VM_MEMORY_GB" "$VM_DISK_GB"; do [[ $v =~ ^[0-9]+$ ]] || die "a number in team.conf is wrong: $v"; done
-miss=; for c in colima docker ollama node python3 git; do command -v $c >/dev/null || miss="$miss $c"; done
-[ -z "$miss" ] || die "missing:$miss. Install with: brew install colima docker ollama node git"
+miss=; for c in $([ $OS = mac ] && echo colima || echo iptables) docker ollama node python3 git curl openssl lsof perl; do command -v $c >/dev/null || miss="$miss $c"; done
+[ -z "$miss" ] || { [ $OS = mac ] && die "missing:$miss. Install with: brew install colima docker ollama node git"; die "missing:$miss. An administrator runs: sudo team-kit/system/linux/prepare $U (from a copy of the kit in the administrator's own account)"; }
+[ $OS = mac ] || docker --host "$SOCK" version >/dev/null 2>&1 || die "Docker does not answer. An administrator runs: sudo team-kit/system/linux/prepare $U (from a copy of the kit in the administrator's own account) (then log in again)"
 [[ $OWNER_USER =~ ^[A-Za-z0-9._-]+$ && $U =~ ^[A-Za-z0-9._-]+$ && $CLAUDE_CODE_VERSION =~ ^[A-Za-z0-9.-]+$ ]] || die "a name in team.conf has an odd sign"
 chmod 700 "$TEAM_HOME"; open=
-for u in /Users/*/; do u=${u%/}; case $u in "$HOME"|/Users/Shared) continue;; esac; [[ $HOME == "$u"/* ]] && continue; [ -r "$u" ] && [ -x "$u" ] && open="$open $u"; done
+for u in $HOMES/*/; do u=${u%/}; [ -d "$u" ] || continue; case $u in "$HOME"|/Users/Shared) continue;; esac; [[ $HOME == "$u"/* ]] && continue; [ -r "$u" ] && [ -x "$u" ] && open="$open $u"; done
 [ -z "$open" ] || die "this account can look into:$open. The safety check would refuse to start the team. An administrator closes it with: sudo chmod 700$open"
 
 say 2 "put the files in place"
 render(){ # file -> stdout, settings filled in
   sed -e "s#@TEAM_HOME@#$TEAM_HOME#g" -e "s#@TEAM_ROOT@#$TEAM_ROOT#g" -e "s#@DROP_DIR@#$DROP_DIR#g" -e "s#@TEAM_USER@#$U#g" -e "s#@OWNER_USER@#$OWNER_USER#g" \
+      -e "s#@OS@#$OS#g" -e "s#@SOCK@#$SOCK#g" -e "s#@DOCKER@#$DOCKER#g" -e "s#@BIN@#$BIN#g" -e "s#@OLLAMA@#$OLLAMA#g" -e "s#@HOMES@#$HOMES#g" -e "s#@HOST_IP@#$HOST_IP#g" -e "s#@WINDOW_IP@#$WINDOW_IP#g" -e "s#@FORGE_IP@#$FORGE_IP#g" -e "s#@FORGE_IN@#$FORGE_IN#g" -e "s#@VM_DATA@#$VM_DATA#g" \
       -e "s#@CHAT_PORT@#$CHAT_PORT#g" -e "s#@FORGE_PORT@#$FORGE_PORT#g" -e "s#@WINDOW_PORT@#$WINDOW_PORT#g" -e "s#@MODEL_PORT@#$MODEL_PORT#g" \
       -e "s#@VM_CPUS@#$VM_CPUS#g" -e "s#@VM_MEMORY_GB@#$VM_MEMORY_GB#g" -e "s#@VM_DISK_GB@#$VM_DISK_GB#g" -e "s#@CIMG@#$CIMG#g" -e "s#@FIMG@#$FIMG#g" -e "s#@MEMBERS@#$MEMBERS#g" -e "s#@MEMBERS_COMMA@#${MEMBERS// /,}#g" "$1"; }
 put(){ mkdir -p "$(dirname "$2")"; render "$1" > "$2.new"; chmod "${3:-644}" "$2.new"; mv -f "$2.new" "$2"; }
@@ -44,7 +46,7 @@ mkdir -p "$B/shared/programs-running"/{chat/public,memory}
 cp -f "$B/memory/prog/memory.py" "$B/shared/programs-running/memory/"; for f in local-first.js server.js public/app.js public/index.html public/style.css; do cp -f "$B/chat-host/app/$f" "$B/shared/programs-running/chat/$f"; done
 put gateway/gateway.py "$B/gateway/gateway.py"; tree gateway/launch.d "$B/gateway/launch.d"
 for f in guard.json caps.json; do [ -f "$B/gateway/$f" ] || put gateway/$f "$B/gateway/$f"; done
-put gateway/report "$TEAM_HOME/bin/gw-report" 755; put checks/agent-oversight.sh "$TEAM_HOME/.agent-audit/agent-oversight.sh" 755
+put gateway/report "$TEAM_HOME/bin/gw-report" 755; put checks/agent-oversight.sh "$TEAM_HOME/.agent-audit/agent-oversight.sh" 755; put runner/machine "$TEAM_HOME/.agent-audit/machine" 755
 [ -f "$B/architect-work/TASKS.md" ] || { mkdir -p "$B/architect-work"; printf '# Tasks\n\nOne line per task: - [ ] task | why: ... | with: member | left: next step\n' > "$B/architect-work/TASKS.md"; }
 [ -f "$B/memory/record/sources.tsv" ] || : > "$B/memory/record/sources.tsv"
 for m in $MEMBERS; do
@@ -58,20 +60,22 @@ done
 mkdir -p "$B/architect-work"/{decisions,outbox/mac}; [ -f "$B/architect-work/START.md" ] || echo "Nothing open." > "$B/architect-work/START.md"
 for f in attach.py store.py brief-member.py; do put decisions/$f "$B/architect-work/decisions/$f" 755; done
 [ -f "$B/architect-work/decisions/decisions.json" ] || put decisions/decisions.json "$B/architect-work/decisions/decisions.json" 600
-R=$(mktemp -d); tree runner "$R"; cp "$NAMES" "$R/names"; chmod 644 "$R/names"; chmod 755 "$R"/{forge-reach,memory-feed,memory-start,team-ctl,team-start,team-update}
+R=$(mktemp -d); tree runner "$R"; cp "$NAMES" "$R/names"; chmod 644 "$R/names"; chmod 755 "$R"/{machine,forge-reach,memory-feed,memory-start,team-ctl,team-start,team-update}
 if cmp -s <(cd "$R" && cat *) <(cd "$TEAM_ROOT" 2>/dev/null && cat $(ls "$R")); then :
 elif [[ $TEAM_ROOT == "$TEAM_HOME"/* ]]; then mkdir -p "$TEAM_ROOT"; cp -p "$R"/* "$TEAM_ROOT/"
 else rm -rf "$B/drop/runner"; mkdir -p "$B/drop/runner"; cp -p "$R"/* "$B/drop/runner/"; NEEDROOT=1; fi; rm -rf "$R"
 
-say 3 "virtual machine"
+say 3 "the machine the containers run in"
+if [ $OS = linux ]; then "$TEAM_HOME/.agent-audit/machine" up || die "the machine could not be prepared (above)"; else
 Y="$TEAM_HOME/.colima/team-vm/colima.yaml"
 if colima list 2>/dev/null | grep -Eq '^team-vm +Running'; then echo "   already running"; else put vm/colima.yaml "$Y"; put vm/override.yaml "$TEAM_HOME/.colima/_lima/_config/override.yaml"; colima start team-vm 2>&1 | tail -3; fi
-D(){ docker --host "unix://$TEAM_HOME/.colima/team-vm/docker.sock" "$@"; }
 ! lsof -nP -a -u "$U" -iTCP -sTCP:LISTEN 2>/dev/null | grep -E '^limactl.*TCP \*:' || { colima stop team-vm; die "the virtual machine opened a port to the network (above); it was stopped"; }
-D version >/dev/null || die "Docker in the virtual machine does not answer"
+fi
+D(){ docker --host "$SOCK" "$@"; }
+D version >/dev/null || die "Docker does not answer"
 
 say 4 "images"
-D build --build-arg BASE="$BIMG" --build-arg CLAUDE_CODE_VERSION="$CLAUDE_CODE_VERSION" -t local/team-member:v1 -f images/Dockerfile.member images 2>&1 | tail -2
+D build $([ $OS = linux ] && echo --network host) --build-arg BASE="$BIMG" --build-arg CLAUDE_CODE_VERSION="$CLAUDE_CODE_VERSION" -t local/team-member:v1 -f images/Dockerfile.member images 2>&1 | tail -2
 for i in "$CIMG" "$FIMG" "$PIMG" "$LIMG"; do D image inspect "$i" >/dev/null 2>&1 || D pull -q "$i"; done
 
 say 5 "networks"
@@ -93,14 +97,14 @@ say 7 "code server, chat and way out"
 for p in password viewer-password; do f="$B/chat-host/secret/$p"; [ -s "$f" ] || (umask 077; openssl rand -base64 18 | tr -d '\n' > "$f"); done
 for x in forge/start-forge egress/start-egress; do render $x > "$B/.x"; bash "$B/.x"; rm -f "$B/.x"; done
 bash "$B/chat-host/start-chat"; D inspect api-gateway >/dev/null 2>&1 || EGRESS_PROXY=172.18.0.10:3129 DOCKER_HOST= bash "$B/gateway/launch.d/api-gateway.sh"
-FORGE_PORT=$FORGE_PORT TEAM_HOME=$TEAM_HOME /usr/bin/python3 -I forge/setup-forge.py "$TEAM_HOME" "$FORGE_PORT" "$S" $MEMBERS
+SOCK=$SOCK FORGE_PORT=$FORGE_PORT TEAM_HOME=$TEAM_HOME /usr/bin/python3 -I forge/setup-forge.py "$TEAM_HOME" "$FORGE_PORT" "$S" $MEMBERS
 
 say 8 "team programs"
 if [ -n "${NEEDROOT:-}" ]; then
   echo "   The start programs belong to root, so the team cannot change them. An administrator runs once:"
   h=$(cd "$B/drop/runner" && cat * | shasum -a 256 | cut -c1-64)
   echo "   (it copies them to a folder of root first, and stops if they are not the ones made just now)"
-  echo "   sudo /bin/bash -c 'set -eu; T=\$(mktemp -d); cp -P $B/drop/runner/* \$T/; [ -z \"\$(find \$T ! -type d ! -type f)\" ]; [ \"\$(cat \$T/* | shasum -a 256 | cut -c1-64)\" = $h ] || { echo changed, nothing copied; exit 1; }; install -d -o root -g wheel -m 755 $TEAM_ROOT; install -o root -g wheel -m 755 \$T/* $TEAM_ROOT/; rm -rf \$T; echo copied'"
+  echo "   sudo /bin/bash -c 'set -eu; T=\$(mktemp -d); cp -P $B/drop/runner/* \$T/; [ -z \"\$(find \$T ! -type d ! -type f)\" ]; [ \"\$(cat \$T/* | shasum -a 256 | cut -c1-64)\" = $h ] || { echo changed, nothing copied; exit 1; }; install -d -o root -g $ROOTGRP -m 755 $TEAM_ROOT; install -o root -g $ROOTGRP -m 755 \$T/* $TEAM_ROOT/; rm -rf \$T; echo copied'"
 else "$TEAM_ROOT/memory-start" | sed 's/^/  /'; fi
 
 say 9 "check"

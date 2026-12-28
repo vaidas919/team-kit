@@ -1,6 +1,6 @@
 # Settings of this team. Copy to team.conf and change what you need. Nothing secret goes in here.
 TEAM_HOME="$HOME"                # home of the separate Mac account the team lives in
-TEAM_ROOT="/Library/Team"        # the start programs; owned by root, so the team cannot change them (a folder in TEAM_HOME works for a trial)
+TEAM_ROOT="$([ "$(uname -s)" = Darwin ] && echo /Library/Team || echo /opt/team)"   # the start programs; owned by root, so the team cannot change them (a folder in TEAM_HOME works for a trial)
 DROP_DIR="$HOME/TeamBox/drop"    # chat copy, and messages from outside the team
 OWNER_USER="$(id -un)"           # Mac account whose files in DROP_DIR/to-team count as messages from outside (another account needs a DROP_DIR it can reach, e.g. /Users/Shared/team)
 CHAT_PORT=7800                   # http://127.0.0.1:7800

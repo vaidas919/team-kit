@@ -10,10 +10,10 @@ STATE="$MD/feed-state"
 LOCK="$MD/feed.lock"
 PIMG=docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 export HOME=@TEAM_HOME@
-export PATH=/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin
+export PATH=/usr/bin:/bin:/usr/local/bin:@BIN@
 export COPYFILE_DISABLE=1
 DC=$(mktemp -d "${TMPDIR:-/tmp}/feed.XXXXXX") || exit 1
-D(){ DOCKER_CONFIG="$DC" DOCKER_HOST=unix://$HOME/.colima/team-vm/docker.sock docker "$@"; }
+D(){ DOCKER_CONFIG="$DC" DOCKER_HOST=@SOCK@ docker "$@"; }
 now(){ date -u +%Y%m%dT%H%M%SZ; }
 say(){ echo "$(now) $*" >> "$LOG"; echo "$*"; }
 cleanup(){ rm -rf "$DC"; [ -f "$LOCK/pid" ] && [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ] && rm -rf "$LOCK"; }
@@ -62,7 +62,7 @@ LIST(){ # $1=dir $2=sub: files the tar would carry (same excludes as EXCL); NUL 
 }
 HASH(){ # names, sizes, mtimes of the carried files (not contents); prints nothing if there are none or stat fails
   local l
-  l=$(cd "$1" && LIST "$1" "$2" | sort -z | xargs -0 stat -f '%N %z %m' 2>/dev/null) || return 0
+  l=$(cd "$1" && LIST "$1" "$2" | sort -z | xargs -0 perl -e 'for(@ARGV){my @s=lstat;print "$_ $s[7] $s[9]\n" if @s}' 2>/dev/null) || return 0
   [ -n "$l" ] || return 0
   ( cd "$1" && printf '%s\n' "$l" | shasum -a 256 | cut -c1-64 )
 }
@@ -86,7 +86,7 @@ while IFS='|' read -r name kind dir sub; do
       { mkdir "$TMPB" && cp -Rp "$MD/record/." "$TMPB/" && mv "$TMPB" "$BK"; } \
         || { rm -rf -- "$TMPB"; say "STOP: backup failed, nothing fed"; exit 1; }
     fi
-    CUT=$(date -u -v-3d +%Y%m%d)
+    CUT=$(perl -MPOSIX -e 'print strftime("%Y%m%d", gmtime(time-3*86400))')
     for old in "$MD"/backup-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]; do
       [ -d "$old" ] && [ ! -L "$old" ] || continue
       od=${old##*/backup-}

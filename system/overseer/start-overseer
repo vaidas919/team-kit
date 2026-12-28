@@ -1,11 +1,11 @@
 #!/bin/bash
-# Opens the overseer chat. Run it in the owner's own Mac account (OWNER_USER in team.conf), not in the team's.
+# Opens the overseer chat. Run it in the owner's own account (OWNER_USER in team.conf), not in the team's.
 #   system/overseer/start-overseer          open the chat (asks nothing, changes nothing for the team)
 #   system/overseer/start-overseer files    only put its files in place and show where
 set -euo pipefail; umask 022
 S=$(cd "$(dirname "$0")" && pwd); CONF=${TEAM_CONF:-$S/../team.conf}; die(){ echo "STOP: $*" >&2; exit 1; }
 [ -f "$CONF" ] || die "no team.conf; copy the one the team was installed with to $CONF"; . "$CONF"
-[ "$(uname -s)" = Darwin ] || die "this setup is for a Mac"; [ "$(id -u)" != 0 ] || die "not as root"
+case "$(uname -s)" in Darwin) ;; Linux) for c in bwrap socat; do command -v $c >/dev/null || die "$c is missing; an administrator installs it: sudo apt install bubblewrap socat"; done;; *) die "this runs on a Mac, Linux and WSL2";; esac; [ "$(id -u)" != 0 ] || die "not as root"
 [ "$(id -un)" = "$OWNER_USER" ] || die "team.conf says messages from outside come from the account $OWNER_USER; this is $(id -un). Set OWNER_USER and run install.sh again."
 for v in "$HOME" "$DROP_DIR"; do [[ $v =~ ^/[A-Za-z0-9._/-]+$ ]] || die "a folder has a space or an odd sign: $v"; done
 [ -O "$DROP_DIR/to-team" ] && [ -w "$DROP_DIR/to-team" ] || die "$DROP_DIR/to-team is missing or belongs to another account; install.sh prints how to make it"
@@ -16,4 +16,4 @@ mkdir -p "$T" "$W/out" "$W/notes"; chmod 700 "$T" "$W"
 for f in deliver.py watch.py prompt.md settings.json; do sed -e "s#@DROP_DIR@#$DROP_DIR#g" -e "s#@TOOLS@#$T#g" -e "s#@WORK@#$W#g" -e "s#@FORGE_PORT@#$FORGE_PORT#g" "$S/$f" > "$T/$f.new"; mv -f "$T/$f.new" "$T/$f"; done
 [ -f "$W/notes/HANDOVER.md" ] || printf '# Handover\nWhat the owner asked for (word for word), what was checked, what is open.\n' > "$W/notes/HANDOVER.md"
 echo "programs and limits: $T"; echo "its own folder:      $W"; [ "${1:-}" = files ] && exit 0
-cd "$W"; exec env -i HOME="$HOME" USER="$(id -un)" LOGNAME="$(id -un)" PATH="$PATH" SHELL="${SHELL:-/bin/zsh}" TERM="${TERM:-xterm-256color}" LANG="${LANG:-en_US.UTF-8}" TMPDIR="${TMPDIR:-/tmp}" ${ANTHROPIC_API_KEY:+ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY"} claude --setting-sources "" --settings "$T/settings.json" --strict-mcp-config --append-system-prompt "$(cat "$T/prompt.md")"
+cd "$W"; exec env -i HOME="$HOME" USER="$(id -un)" LOGNAME="$(id -un)" PATH="$PATH" SHELL="${SHELL:-/bin/bash}" TERM="${TERM:-xterm-256color}" LANG="${LANG:-en_US.UTF-8}" TMPDIR="${TMPDIR:-/tmp}" ${ANTHROPIC_API_KEY:+ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY"} claude --setting-sources "" --settings "$T/settings.json" --strict-mcp-config --append-system-prompt "$(cat "$T/prompt.md")"

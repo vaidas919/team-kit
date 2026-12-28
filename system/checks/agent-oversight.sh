@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 
 set -u
-export PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
+export PATH=@BIN@:/usr/bin:/bin:/usr/sbin:/sbin
 umask 077
 
 P="${AUDIT_PROFILE:-team-vm}"
 W="${AUDIT_WORKSPACE:-$HOME/TeamBox}"
 A="$HOME/.agent-audit"; BASE="$A/baseline"; REPORTS="$A/reports"
-SOCK="unix://$HOME/.colima/$P/docker.sock"
+SOCK="unix://$HOME/.colima/$P/docker.sock"; [ "@OS@" = mac ] || SOCK="@SOCK@"
 ACCEPT=0; MODE=normal
 for a in "$@"; do case "$a" in
   --accept) ACCEPT=1 ;; --quiet) MODE=quiet ;; --monitor) MODE=monitor ;;
@@ -26,7 +26,7 @@ fail() { echo "  FAIL $*"; NFAIL=$((NFAIL+1)); }
 info() { echo "  INFO $*"; }
 is_service() { case "$1" in forgejo) return 0 ;; esac; return 1; }
 members_running() {
-  local n; for n in $(D ps --format '{{.Names}}'); do
+  local n; for n in $(D ps --format '{{.Names}}' | grep -v '^machine-'); do
     case "$n" in chat|api-gateway|egress-proxy|fwd-forge|memory|memory-embed|gw-*) continue ;; esac
     is_service "$n" || echo "$n"
   done
@@ -34,7 +34,7 @@ members_running() {
 sect() { echo; echo "== $* =="; }
 
 D()  { docker --host "$SOCK" "$@" 2>/dev/null; }
-VM() { colima ssh -p "$P" -- "$@" </dev/null 2>/dev/null; }
+MA=$A/machine; VM() { if [ "$1" = sudo ]; then shift; [ "$1" = -n ] && shift; fi; "$MA" run "$@" 2>/dev/null; }
 
 record() { LC_ALL=C sort -u > "$CUR/$1"; }
 compare() {
@@ -49,7 +49,7 @@ compare() {
     sed -e 's/^< /       - was: /' -e 's/^> /       + now: /' | head -40
 }
 hashfiles() { tr '\n' '\0' | xargs -0 shasum -a 256 2>/dev/null; }
-statfiles() { tr '\n' '\0' | xargs -0 stat -f '%z %Sm %N' -t '%Y-%m-%d %H:%M' 2>/dev/null; }
+statfiles() { tr '\n' '\0' | xargs -0 perl -MPOSIX -e 'for(@ARGV){my @s=lstat;print "$s[7] ".strftime("%Y-%m-%d %H:%M",localtime $s[9])." $_\n" if @s}' 2>/dev/null; }
 
 wfind() {
   find "$W" \( -name node_modules -o -name .git \) -prune -o "$@" 2>/dev/null
@@ -76,12 +76,13 @@ echo "agent-oversight  $(date '+%Y-%m-%d %H:%M:%S')  profile=$P  workspace=$W"
 [ -n "$(ls -A "$BASE" 2>/dev/null)" ] || echo "(no baseline yet: this run records it)"
 
 sect "Mac: team account"
-case "$(stat -f '%Sp' "$HOME")" in
-  d???------*) pass "home folder is private ($(stat -f '%Sp' "$HOME"))" ;;
-  *) fail "home folder is readable by others ($(stat -f '%Sp' "$HOME"))"; echo "       -> chmod 700 ~" ;;
+hm=$(perl -e 'printf q(%o), (stat shift)[2] & 0777' "$HOME")
+case "$hm" in
+  ?00) pass "home folder is private ($hm)" ;;
+  *) fail "home folder is readable by others ($hm)"; echo "       -> chmod 700 ~" ;;
 esac
-for u in /Users/*/; do
-  u=${u%/}; [ "$u" = "$HOME" ] || [ "$u" = /Users/Shared ] && continue; [[ $HOME == "$u"/* ]] && continue
+for u in @HOMES@/*/; do
+  u=${u%/}; [ "$u" = "$HOME" ] || [ "$u" = /Users/Shared ] && continue; [ -d "$u" ] || continue; [[ $HOME == "$u"/* ]] && continue
   if [ -r "$u" ] && [ -x "$u" ]; then fail "can read another account: $u"; else pass "cannot read $u"; fi
 done
 
@@ -101,6 +102,8 @@ gw_bad=""
 while read -r pid name; do
   [ -n "$pid" ] || continue
   case "$name" in 127.0.0.1:*|\[::1\]:*) continue ;; esac
+  # Linux: the window to the local model; the firewall (runner/machine) lets only containers reach it
+  [ "@OS@:$name" = "linux:@HOST_IP@:@WINDOW_PORT@" ] && VM iptables -C INPUT -d @HOST_IP@ ! -i lo -j DROP && continue
   p=$(ps -o comm= -p "$pid" 2>/dev/null)
   case "$p" in /usr/libexec/rapportd|/System/Library/CoreServices/ControlCenter.app/*) continue ;; esac
   gw_bad="$gw_bad
@@ -109,9 +112,10 @@ done < <(lsof -nP -iTCP -sTCP:LISTEN -F pn 2>/dev/null | awk '/^p/{p=substr($0,2
 if [ -n "$gw_bad" ]; then fail "team processes listening beyond localhost:"; printf '%s\n' "$gw_bad" | sed '/^$/d; s/^/       /'
 else pass "no team process listens beyond localhost (apart from Apple's own rapportd and ControlCenter)"; fi
 
-free_gb=$(df -g "$HOME" | awk 'NR==2{print $4}')
+free_gb=$(df -Pk "$HOME" | awk 'NR==2{print int($4/1048576)}')
 if [ "${free_gb:-0}" -lt 20 ]; then warn "only ${free_gb}GB free on the Mac disk"; else info "${free_gb}GB free on the Mac disk"; fi
 
+if [ "@OS@" = mac ]; then
 sect "Colima profile: $P"
 Y="$HOME/.colima/$P/colima.yaml"
 if [ -f "$Y" ]; then
@@ -124,13 +128,17 @@ if [ -f "$Y" ]; then
 else
   fail "no colima.yaml for profile $P"
 fi
+else
+sect "Docker on this computer"
+grep -q '"ip": "127.0.0.1"' /etc/docker/daemon.json && grep -q '"icc": false' /etc/docker/daemon.json && pass "docker publishes on 127.0.0.1 by default" || fail "/etc/docker/daemon.json is not the one of linux/prepare"
+fi
 
-if ! colima status -p "$P" >/dev/null 2>&1; then
+if ! "$MA" ok; then
   info "VM $P is not running: VM and container checks skipped"
 else
   sect "VM: $P"
   VM sudo -n iptables -S DOCKER-USER | record fw-dockeruser
-  for r in '-d 192.168.5.2/32 -j DROP' '-d 10.0.0.0/8 -j DROP' '-d 172.16.0.0/12 -j DROP' '-d 192.168.0.0/16 -j DROP'; do
+  for r in '-d @HOST_IP@/32 -j DROP' '-d 10.0.0.0/8 -j DROP' '-d 172.16.0.0/12 -j DROP' '-d 192.168.0.0/16 -j DROP'; do
     grep -qF -- "$r" "$CUR/fw-dockeruser" || fail "firewall rule missing: $r"
   done
   compare fw-dockeruser "DOCKER-USER firewall rules"
@@ -139,9 +147,18 @@ else
   { VM sudo -n ip6tables -S FORWARD; VM sudo -n ip6tables -S DOCKER-USER; } | record fw-ipv6
   compare fw-ipv6 "IPv6 forwarding rules"
 
-  [ "$(VM sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1 ] &&
-    pass "unprivileged user namespaces restricted by AppArmor" ||
-    fail "kernel.apparmor_restrict_unprivileged_userns is not 1"
+  if [ "$(VM cat /sys/module/apparmor/parameters/enabled)" = Y ]; then
+    [ "$(VM cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1 ] &&
+      pass "unprivileged user namespaces restricted by AppArmor" ||
+      fail "kernel.apparmor_restrict_unprivileged_userns is not 1"
+  else warn "this system has no AppArmor (WSL2 has none): members are held by the container, seccomp and the firewall only"; fi
+  if [ "@OS@" = linux ]; then
+    VM iptables -S TEAM-IN | record fw-teamin
+    grep -qx -- '-A TEAM-IN -j DROP' "$CUR/fw-teamin" || fail "firewall rule missing: containers to this computer"
+    for i in docker0 br-+; do VM iptables -C INPUT -i $i -j TEAM-IN || fail "firewall rule missing: INPUT $i"; done
+    [ "$(VM cat /proc/sys/net/bridge/bridge-nf-call-iptables)" = 1 ] || fail "bridge-nf-call-iptables is not 1: the firewall would not hold between containers"
+    compare fw-teamin "firewall from containers to this computer"
+  fi
   VM sudo -n sh -c 'for f in /etc/apparmor.d/agent-*; do [ -f "$f" ] && sha256sum "$f"; done' | record vm-apparmor
   compare vm-apparmor "AppArmor agent profiles in the VM"
 
@@ -157,20 +174,21 @@ else
     [ -n "$mp" ] || continue
     case "$mp" in
       "$W") pass "VM mounts only the workspace: $mp" ;;
-      "$HOME"|/Users|/Users/*/) fail "VM mounts a whole home folder: $mp" ;;
+      "$HOME"|@HOMES@|@HOMES@/*/) fail "VM mounts a whole home folder: $mp" ;;
       *) warn "VM mounts $mp" ;;
     esac
   done < "$CUR/vm-mounts"
   compare vm-mounts "VM mounts (live)"
 
   sect "Docker in $P"
+  D version >/dev/null || fail "Docker does not answer: the containers were not looked at"
   D images --format '{{.Repository}}:{{.Tag}} {{.ID}}' | record docker-images
   compare docker-images "images"
   D network ls -q | while read -r n; do
     D network inspect "$n" --format '{{.Name}} driver={{.Driver}} internal={{.Internal}} ipv6={{.EnableIPv6}} {{range .IPAM.Config}}{{.Subnet}}{{end}}'
   done | record docker-networks
   compare docker-networks "networks"
-  D ps -a --format '{{.Names}} {{.Image}}' | record docker-containers
+  D ps -a --format '{{.Names}} {{.Image}}' | grep -v '^machine-' | record docker-containers
   compare docker-containers "containers (running and stopped)"
 
   IDS=$(D ps -q)
@@ -181,7 +199,10 @@ else
     IFS='|' read -r name user priv net pidm ro capdrop capadd <<EOF
 $L
 EOF
-    name=${name#/}; echo "  -- running: $name (network $net)"
+    name=${name#/}
+    # a command of runner/machine (another member starting at the same moment) is over in a moment; one that stays is judged like any other
+    case "$name" in machine-*) for _ in $(seq 25); do D inspect -f x "$id" >/dev/null 2>&1 || continue 2; sleep 1; done ;; esac
+    echo "  -- running: $name (network $net)"
     F=fail; is_service "$name" && F=info
     case "$user" in ''|root|0|0:*) $F "$name runs as root" ;; esac
     [ "$priv" = true ] && fail "$name is privileged"
@@ -292,13 +313,13 @@ run_audit() {
 }
 
 notify() {
-  osascript -e "display notification \"$1\" with title \"Agent oversight\"" >/dev/null 2>&1 || true
+  [ "@OS@" != mac ] || osascript -e "display notification \"$1\" with title \"Agent oversight\"" >/dev/null 2>&1 || true
 }
 
 wait_gap() {
   local age
   while [ -f "$A/.monitor.last" ]; do
-    age=$(( $(date +%s) - $(stat -f %m "$A/.monitor.last") ))
+    age=$(( $(date +%s) - $(perl -e 'print((stat shift)[9])' "$A/.monitor.last") ))
     [ "$age" -ge 0 ] && [ "$age" -lt "${AUDIT_GAP:-1800}" ] || break
     sleep "${AUDIT_STEP:-10}"
   done

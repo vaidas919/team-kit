@@ -2,7 +2,7 @@
 import glob, json, os, re, signal, sys, time, urllib.parse, urllib.request
 T0 = time.time(); W = os.environ.get("BRIEF_W", "/workspace")
 URL = os.environ.get("OLLAMA_URL", "http://172.18.0.12:11434"); MEM = os.environ.get("BRIEF_MEM", "http://172.18.0.30:8090")
-TOTAL = 3000; MODEL_MAX = 12; BUDGET = 20
+TOTAL = 3000; MODEL_MAX = 17; BUDGET = 20
 ALLOWED = ("chat/", "decisions/", "forgejo-team-handbook/")
 OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 SECRET = re.compile(r"""sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|xox[a-z]-[\w-]{10,}|AKIA[0-9A-Z]{12,}|eyJ[\w-]{10,}\.[\w.-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*-----|\Z)

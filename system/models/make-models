@@ -2,7 +2,7 @@
 # Makes one small model per member: the public base model, unchanged, plus one page of plain text (page.txt). Nothing is trained.
 # They take almost no extra space, because all of them share the base model's file. Change page.txt and run it again to change them.
 #   models/make-models PORT        then ask one: OLLAMA_HOST=127.0.0.1:PORT ollama run builder-llm "What do I do next?"
-set -eu; export PATH=/opt/homebrew/bin:/usr/bin:/bin; cd "$(dirname "$0")"
+set -eu; export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin; cd "$(dirname "$0")"
 export OLLAMA_HOST=127.0.0.1:${1:?port of the local model}; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 while IFS='|' read -r role what; do
   { echo "FROM qwen2.5:7b-instruct"; echo "PARAMETER num_ctx 8192"; echo "PARAMETER temperature 0.3"; printf 'SYSTEM """'; sed -e "s/@ROLE@/$role/g" -e "s/@WHAT@/$what/g" page.txt; echo '"""'; } > "$T/$role"

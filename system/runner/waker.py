@@ -16,7 +16,7 @@ with contextlib.suppress(OSError):
         if len(_f) > 1 and _f[0] in WS and re.fullmatch(r"[A-Za-z]{2,20}", _f[1]) and _f[1].lower() not in WS: ALIAS[_f[1].lower()] = _f[0]
 LEAD = "lead"
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"); KEY = re.compile(r"[A-Za-z0-9+_-]{24,}")
-ENV = {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": HOME, "LC_ALL": "en_US.UTF-8"}
+ENV = {"PATH": "@BIN@:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": HOME, "LC_ALL": "en_US.UTF-8"}
 TMPD = tempfile.mkdtemp(prefix="team-chat-")
 PIN = dict(l.split() for l in open(sys.argv[1]) if l.strip())
 DFL = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -430,7 +430,7 @@ def handle(m):
                 continue
             if S["held"].get(a): note(frm, f"{a} is held after a usage limit; your message is queued for it."); 
             handover(frm, a, m)
-LMP = @MODEL_PORT@; WINP = @WINDOW_PORT@; LMBIN = "/opt/homebrew/bin/ollama"; JM = "qwen2.5:7b-instruct"; DRAFTWAIT = 10
+LMP = @MODEL_PORT@; WINP = @WINDOW_PORT@; LMBIN = "@OLLAMA@"; JM = "qwen2.5:7b-instruct"; DRAFTWAIT = 10
 lmproc = None; lmt = lmsince = 0.0; JQ = queue.Queue(); JR = queue.Queue(); ASKED = 0; LT = {}; PEND = set(); DW = {}; quiet0 = 0.0
 def lmup():
     import socket
@@ -575,7 +575,7 @@ win = None
 def winstart():
     global win
     if win is not None: return
-    try: win = WinServer(("127.0.0.1", WINP), Window)
+    try: win = WinServer(("@WINDOW_IP@", WINP), Window)
     except OSError as e:
         if not S.get("winsaid"): S["winsaid"] = True; say(f"the team's way to the local model did not open: {e}")
         return
