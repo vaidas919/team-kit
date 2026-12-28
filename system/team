@@ -1,0 +1,5 @@
+#!/bin/bash
+# start, stop or look at the team:   system/team start|stop|status
+set -u; S=$(cd "$(dirname "$0")" && pwd); CONF=${TEAM_CONF:-$S/team.conf}; . "$CONF"
+[ -x "$TEAM_ROOT/team-ctl" ] || { echo "The start programs are not in $TEAM_ROOT yet: run install.sh and follow step 8."; exit 1; }
+case "${1:-status}" in start|stop|status) SSH_ORIGINAL_COMMAND=${1:-status} exec "$TEAM_ROOT/team-ctl";; *) echo "use: team start | stop | status"; exit 2;; esac

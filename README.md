@@ -6,6 +6,8 @@ You are responsible for your own supplier's terms. This kit does not say what th
 
 Put your Claude API key in your own environment only, never in this repo.
 
+Two ways to use it: the small kit below runs anywhere in minutes; [system/](system/README.md) rebuilds the complete setup on an empty Mac (virtual machine, locked containers, team chat, memory, code server, local model) with one script.
+
 ## Quick start (clone to first answer)
 Needs: Linux/macOS, python3, the `claude` command (Claude Code), and your own API key.
 

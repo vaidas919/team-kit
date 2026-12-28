@@ -1,0 +1,22 @@
+{
+ "ctx_max_tokens": 150000,
+ "ctx_grace_calls": 20,
+ "ctx_max_by_agent": {
+  "architect-cli": 80000,
+  "builder": 60000,
+  "reviewer": 60000,
+  "maker": 60000,
+  "lead": 60000,
+  "architect": 60000
+ },
+ "ctx_grace_by_agent": {
+  "architect-cli": 5
+ },
+ "pace_pause_at": 0.97,
+ "pace_min_left_min": 60,
+ "pace_exempt": [
+  "architect",
+  "architect-cli"
+ ],
+ "usd_per_day": 5
+}

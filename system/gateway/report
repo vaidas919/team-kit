@@ -1,0 +1,19 @@
+#!/usr/bin/python3 -I
+import json, sys, time, datetime as dt
+h = float(sys.argv[1]) if len(sys.argv) > 1 else 1.0
+cut = time.time() - h * 3600
+S = {}
+for line in open("@TEAM_HOME@/TeamBox/gateway/calls.jsonl"):
+    try: r = json.loads(line); t = dt.datetime.strptime(r["ts"], "%Y-%m-%dT%H:%M:%S%z").timestamp()
+    except (ValueError, KeyError): continue
+    if t < cut: continue
+    a = S.setdefault(r["agent"], dict(calls=0, refused=0, new=0, cache_read=0, cache_write=0, out=0, first=None, last=None))
+    if r.get("refused"): a["refused"] += 1; continue
+    u = r.get("usage") or {}; a["calls"] += 1
+    a["new"] += u.get("input_tokens", 0); a["cache_read"] += u.get("cache_read_input_tokens", 0)
+    a["cache_write"] += u.get("cache_creation_input_tokens", 0); a["out"] += u.get("output_tokens", 0)
+    p = (r.get("ratelimit") or {}).get("anthropic-ratelimit-unified-5h-utilization")
+    if p: a["first"] = a["first"] or p; a["last"] = p
+print(f"last {h:g} h  agent  calls refused  new  cache_read  cache_write  out  5h%(first->last)")
+for k, a in sorted(S.items()):
+    print(f"{k:12} {a['calls']:5} {a['refused']:5} {a['new']:8} {a['cache_read']:11} {a['cache_write']:10} {a['out']:7}  {a['first']}->{a['last']}")

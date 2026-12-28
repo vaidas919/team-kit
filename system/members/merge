@@ -1,0 +1,50 @@
+#!/usr/bin/python3 -I
+import json, os, sys, urllib.error, urllib.request
+FORGE = "http://172.18.0.12:3000"; REPO = "/repos/Owner/team-handbook"; BASES = {"main"}; SITES = set(json.load(open("/team-tools/repos.json"))) if os.path.exists("/team-tools/repos.json") else set(); MEMBERS = {"builder", "maker", "reviewer", "lead"}
+NAME = "/team-tools/name"; TOKEN = "/home/claude/.forgejo-token"
+class No(Exception): pass
+def call(path, body=None):
+    r = urllib.request.Request(FORGE + "/api/v1" + path, json.dumps(body).encode() if body is not None else None, {"Authorization": "token " + open(TOKEN).read().strip(), "Content-Type": "application/json"})
+    try: b = urllib.request.build_opener(urllib.request.ProxyHandler({})).open(r, timeout=30).read()
+    except urllib.error.HTTPError as e: raise No(f"Forgejo answered {e.code}: {e.read(300).decode('utf-8', 'replace')}")
+    except OSError as e: raise No(f"Forgejo does not answer: {e}")
+    return json.loads(b) if b.strip() else None
+def reviews(n):
+    out = []; k = 1
+    while True:
+        p = call(f"{REPO}/pulls/{n}/reviews?limit=50&page={k}"); out += p
+        if len(p) < 50: return out
+        k += 1
+def check(n, me):
+    if me not in MEMBERS: raise No(f"{me!r} is no member")
+    p = call(f"{REPO}/pulls/{n}"); head = p["head"]["sha"]; op = p["user"]["login"]; last = {}
+    if p.get("merged"): raise No("it is merged already")
+    if p.get("state") != "open": raise No("it is not open")
+    if p.get("draft"): raise No("it is marked as a draft")
+    if p["base"]["ref"] not in BASES: raise No(f"it goes into {p['base']['ref']}, not into " + " or ".join(sorted(BASES)))
+    if me == op: raise No("you opened it yourself: another member merges it")
+    for v in sorted(reviews(n), key=lambda v: v["id"]):
+        if v.get("state") in ("APPROVED", "REQUEST_CHANGES") and (v.get("user") or {}).get("login"): last[v["user"]["login"]] = v
+    no = sorted(u for u, v in last.items() if v["state"] == "REQUEST_CHANGES" and not v.get("dismissed"))
+    if no: raise No(", ".join(no) + " asked for changes")
+    ok = sorted(u for u, v in last.items() if u in MEMBERS - {op} and v["state"] == "APPROVED" and v.get("commit_id") == head and not v.get("stale") and not v.get("dismissed"))
+    if not ok: raise No(f"no member other than {op} has formally approved this version ({head[:10]}) on Forgejo")
+    if p.get("mergeable") is not True: raise No("it conflicts with the branch it goes into: the author brings it up to date, then it is approved again")
+    return p, head, op, ok
+def main(a):
+    global REPO, BASES
+    repo = "team-handbook"
+    if a and a[0] in SITES | {repo}:
+        if a[0] != repo: repo = a[0]; REPO = "/repos/Owner/" + repo; BASES = {"main", "development"}
+        a = a[1:]
+    if len(a) not in (1, 2) or not a[0].isascii() or not a[0].isdigit() or a[1:] not in ([], ["check"]): print(__doc__); return 1
+    n = int(a[0])
+    try:
+        me = open(NAME).read().strip(); p, head, op, ok = check(n, me); what = f"{repo} request {n}, version {head[:10]}, by {op}, approved by {', '.join(ok)}"
+        if a[1:]: print(f"can be merged: {what}"); return 0
+        call(f"{REPO}/pulls/{n}/merge", {"Do": "merge", "head_commit_id": head})
+        q = call(f"{REPO}/pulls/{n}")
+        if not q.get("merged"): raise No("Forgejo did not refuse, but it does not show as merged: look at it")
+        print(f"MERGED by {(q.get('merged_by') or {}).get('login') or me}: {what}, into {p['base']['ref']}, commit {str(q.get('merge_commit_sha'))[:10]}"); return 0
+    except No as e: print(f"NOT MERGED, {repo} request {n}: {e}"); return 1
+if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

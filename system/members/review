@@ -1,0 +1,190 @@
+#!/usr/bin/python3 -I
+import difflib, hashlib, json, os, re, sys, time, urllib.error, urllib.request
+FORGE = os.environ.get("REVIEW_FORGE", "http://172.18.0.12:3000"); RUN = os.environ.get("REVIEW_RUNNING", "/shared/programs-running")
+TOKEN = os.environ.get("REVIEW_TOKEN", os.path.expanduser("~/.forgejo-token")); REPO = "/repos/Owner/team-handbook"
+SEEN = os.environ.get("REVIEW_SEEN", os.path.expanduser("~/.review-seen"))
+FILES = {"memory": ["memory.py"], "chat": ["local-first.js", "public/app.js", "public/index.html", "public/style.css", "server.js"]}
+ARGS = []
+MEMBERS = {"builder", "maker", "reviewer", "lead"}
+def stop(s): print(s); sys.exit(1)
+def call(path, body=None, plain=False):
+    h = {"Authorization": "token " + open(TOKEN).read().strip(), "Content-Type": "application/json"}
+    r = urllib.request.Request(FORGE + "/api/v1" + path, json.dumps(body).encode() if body is not None else None, h)
+    try: b = urllib.request.build_opener(urllib.request.ProxyHandler({})).open(r, timeout=30).read()
+    except urllib.error.HTTPError as e:
+        if plain and e.code == 404: return None
+        stop(f"Forgejo answered {e.code} for {path}: {e.read(300).decode('utf-8', 'replace')}")
+    except OSError as e: stop(f"Forgejo does not answer at {FORGE}: {e}")
+    return b if plain else json.loads(b)
+def whoami():
+    """Who am I? Forgejo's /user answers 403 for a write:repository token (by design). Then fall back to the name in ~/.review-as.
+    Only a convenience: the review Forgejo posts carries the REAL author (the token's owner), and that is what the installer trusts,
+    so a wrong name in the file cannot make an approval count for someone else."""
+    r = urllib.request.Request(FORGE + "/api/v1/user", None, {"Authorization": "token " + open(TOKEN).read().strip()})
+    try: return json.loads(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(r, timeout=30).read())["login"]
+    except urllib.error.HTTPError as e:
+        if e.code not in (401, 403): stop(f"Forgejo answered {e.code} for /user: {e.read(300).decode('utf-8', 'replace')}")
+    except OSError as e: stop(f"Forgejo does not answer at {FORGE}: {e}")
+    name = (rd(AS) or b"").decode().strip()
+    if name not in MEMBERS: stop(f"/user answers 403 for this token; write your member name ({', '.join(sorted(MEMBERS))}) as one line into {AS} and run again")
+    return name
+def pages(path):
+    out = []; n = 1
+    while True:
+        p = call(f"{path}?limit=50&page={n}"); out += p
+        if len(p) < 50: return out
+        n += 1
+AS = os.environ.get("REVIEW_AS", os.path.expanduser("~/.review-as"))
+sha = lambda b: hashlib.sha256(b).hexdigest() if b is not None else "none"
+def rd(p):
+    try: return open(p, "rb").read()
+    except FileNotFoundError: return None
+def look(n):
+    p = call(f"{REPO}/pulls/{n}"); head = p["head"]["sha"]; ch = {}; whats = []; same = {}
+    for what, fs in FILES.items():
+        got = {f: call(f"{REPO}/raw/programs/{what}/{f}?ref={head}", plain=True) for f in fs}
+        same.update({f"programs/{what}/{f}": sha(b) for f, b in got.items() if b is not None and b == rd(f"{RUN}/{what}/{f}")})
+        new = {f: (rd(f"{RUN}/{what}/{f}"), b) for f, b in got.items() if b is not None and b != rd(f"{RUN}/{what}/{f}")}
+        if new: whats.append((what, new))
+    fl = pages(f"{REPO}/pulls/{n}/files")
+    touched = [f["filename"] for f in fl] + [f["previous_filename"] for f in fl if f.get("previous_filename")]
+    gone = [f["filename"] for f in fl if f.get("status") == "deleted"] + [f["previous_filename"] for f in fl if f.get("previous_filename")]
+    whats = [(w, x) for w, x in whats if any(t.startswith(f"programs/{w}/") for t in touched)]
+    if len(whats) > 1: stop("this request changes both the memory and the chat: make it two requests")
+    same = {t: h for t, h in same.items() if t in touched}
+    return p, head, (whats[0] if whats else None), touched, same, gone
+def lines(new): return [f"install {f} from {sha(a)} to {sha(b)}" for f, (a, b) in sorted(new.items())]
+def state(n, p, head, w):
+    """the installer's own test, in words"""
+    what, new = w; need = lines(new); last = {}; op = p["user"]["login"]
+    for v in sorted(pages(f"{REPO}/pulls/{n}/reviews"), key=lambda v: v["id"]):
+        if v.get("state") in ("APPROVED", "REQUEST_CHANGES"): last[v["user"]["login"]] = v
+    no = [u for u, v in last.items() if v["state"] == "REQUEST_CHANGES" and not v.get("dismissed")]
+    ok = []; bad = []
+    for u in sorted(MEMBERS - {op}):
+        v = last.get(u)
+        if not v or v["state"] != "APPROVED": continue
+        why = "was for an older version" if v.get("commit_id") != head or v.get("stale") or v.get("dismissed") else "has not the right install lines" if any(l not in [x.strip(" \r") for x in str(v.get("body", "")).split("\n")] for l in need) else ""
+        (bad.append(f"{u}'s approval {why}") if why else ok.append(u))
+    print(f"request {n}, version {head[:10]}, by {op}. Changes {what}: {', '.join(sorted(new))}")
+    print("approved for this version: " + (", ".join(ok) or "nobody")); [print("  not counted: " + b) for b in bad]
+    if no: print(f"NOT READY: {', '.join(no)} asked for changes. The author repairs it; then @{no[0]} looks again.")
+    elif len(ok) >= 2: print(f"READY. Write this line in your reply, as plain text on a line of its own, no quotes or code marks: @architect request {n} is ready, send the install job ({what}, {n}) now.")
+    else:
+        free = [u for u in ("builder", "maker", "reviewer", "lead") if u != op and u not in ok]; first = [b.split("'")[0] for b in bad]
+        who = (first + [u for u in free if u not in first])[:2 - len(ok)]
+        print(f"NOT READY: {2 - len(ok)} approval(s) missing. Write this line in your reply, as plain text on a line of its own, no quotes or code marks: " + " ".join("@" + ("lead" if u == "lead" else u) for u in who) + f" please read request {n} now (~/review {n} diff) and approve it with ~/review {n} approve \"what you checked\".")
+    return not no and len(ok) >= 2
+def blockers(touched, gone):
+    """files that make 'nothing to install' unsafe to approve: outside programs/memory and programs/chat, or removed from the installer's list"""
+    listed = {f"programs/{w}/{f}" for w, fs in FILES.items() for f in fs}
+    out = [t for t in touched if not t.startswith(("programs/memory/", "programs/chat/"))]
+    return sorted(set(out + [g for g in gone if g in listed]))
+def noinstall(same): return ["nothing to install: " + t + " is identical to running (sha256 " + h + ")" for t, h in sorted(same.items())]
+def scripts_req(touched, gone):
+    """a request that holds only scripts for the door (scripts/backup/backup-*.sh, scripts/try-model/FILE): [(kind, file, path)], else None"""
+    out = []
+    for t in touched:
+        m = re.fullmatch(r"scripts/(backup|try-model)/([A-Za-z0-9][A-Za-z0-9._-]{0,63})", t)
+        if not m or (m.group(1) == "backup" and not (m.group(2).startswith("backup-") and m.group(2).endswith(".sh"))): return None
+        out.append((m.group(1), m.group(2), t))
+    return sorted(out) if out and not gone else None
+def script_lines(head, sc):
+    """the door's line: run KIND FILE sha256 X (kind = backup or try-model; the door refuses a line with the other kind)"""
+    got = {t: call(f"{REPO}/raw/{t}?ref={head}", plain=True) for k, f, t in sc}
+    if any(b is None for b in got.values()): stop("a script of this request is not in its newest version (deleted?)")
+    return got, [f"run {k} {f} sha256 {sha(got[t])}" for k, f, t in sc]
+def script_main(n, p, head, sc, do):
+    got, need = script_lines(head, sc); op = p["user"]["login"]
+    if p.get("state") != "open" and not p.get("merged"): stop("this request was closed without merging")
+    if do == "diff":
+        for k, f, t in sc:
+            old = call(f"{REPO}/raw/{t}?ref=main", plain=True)
+            print(f"== {t} ({'new file' if old is None else 'changed against main'}), kind {k}")
+            print(f"== WHOLE SCRIPT {t} (every line, {len(got[t].splitlines())} lines; the door runs this exact file)")
+            print(got[t].decode("utf-8", "replace").rstrip("\n")); print(f"== END OF WHOLE SCRIPT {t}")
+            if old is not None: print(f"== what changed against main in {t}:")
+            if old is not None: print("\n".join(difflib.unified_diff((old or b"").decode("utf-8", "replace").split("\n"), got[t].decode("utf-8", "replace").split("\n"), f"main/{f}", f"request-{n}/{f}", lineterm="")))
+        print("\n".join(need)); os.makedirs(SEEN, exist_ok=True); open(f"{SEEN}/{n}", "w").write("\n".join([head] + need)); return 0
+    if do in ("approve", "changes"):
+        me = whoami(); note = ARGS[2].strip() if len(ARGS) == 3 else ""
+        if len(note) < 15: stop("say in one sentence what you checked or what is wrong")
+        if do == "approve":
+            if me == op: stop("this is your own request: somebody else approves it")
+            if me not in MEMBERS: stop(f"{me} is no member account")
+            if (rd(f"{SEEN}/{n}") or b"").decode() != "\n".join([head] + need): stop(f"you have not read this version yet: run review {n} diff, read all of it, then approve")
+        body = note + ("\n\n" + "\n".join(need) + "\n" if do == "approve" else "")
+        done = call(f"{REPO}/pulls/{n}/reviews", {"event": "APPROVED" if do == "approve" else "REQUEST_CHANGES", "body": body, "commit_id": head}); print(f"posted on Forgejo as {(done.get('user') or {}).get('login') or me}.")
+        if call(f"{REPO}/pulls/{n}")["head"]["sha"] != head: stop("a new version was pushed meanwhile: read it and approve again")
+    elif do != "status": print(__doc__); return 1
+    last = {}
+    for v in sorted(pages(f"{REPO}/pulls/{n}/reviews"), key=lambda v: v["id"]):
+        if v.get("state") in ("APPROVED", "REQUEST_CHANGES"): last[v["user"]["login"]] = v
+    no = [u for u, v in last.items() if v["state"] == "REQUEST_CHANGES" and not v.get("dismissed")]; ok = []; bad = []
+    for u in sorted(MEMBERS - {op}):
+        v = last.get(u)
+        if not v or v["state"] != "APPROVED": continue
+        why = "was for an older version" if v.get("commit_id") != head or v.get("stale") or v.get("dismissed") else "has not the door's line(s)" if any(l not in [x.strip(" \r") for x in str(v.get("body", "")).split("\n")] for l in need) else ""
+        (bad.append(f"{u}'s approval {why}") if why else ok.append(u))
+    print(f"request {n}, version {head[:10]}, by {op}. Scripts for the door: " + "; ".join(need))
+    print("approved for this version: " + (", ".join(ok) or "nobody")); [print("  not counted: " + b) for b in bad]
+    if no: print(f"NOT READY: {', '.join(no)} asked for changes. The author repairs it; then @{no[0]} looks again.")
+    elif len(ok) >= 2: print("READY for the door (nothing to install; the door reads these two approvals itself). Use the pull request number " + str(n) + " and the checksum in the line above in the job request.")
+    else:
+        free = [u for u in ("builder", "maker", "reviewer", "lead") if u != op and u not in ok]
+        print(f"NOT READY: {2 - len(ok)} approval(s) missing. Write this line in your reply, as plain text on a line of its own: " + " ".join("@" + ("lead" if u == "lead" else u) for u in free[:2 - len(ok)]) + f" please read request {n} now (~/review {n} diff) and approve it with ~/review {n} approve \"what you checked\".")
+    return 0
+def main(a):
+    if not a or not a[0].isdigit() or len(a) > 3: print(__doc__); return 1
+    n = int(a[0]); do = a[1] if len(a) > 1 else "status"; p, head, w, touched, same, gone = look(n)
+    if do == "installed":
+        if not w: print("nothing to copy: /shared/programs-running already holds these files"); return 0
+        what, new = w; old = f"{RUN}/{what}-before-{n}"
+        for f, (was, b) in new.items():
+            for path, x in ((f"{old}/{f}", was), (f"{RUN}/{what}/{f}", b)):
+                if x is None or path.startswith(old) and os.path.exists(path): continue
+                os.makedirs(os.path.dirname(path), exist_ok=True); open(path + ".new", "wb").write(x); os.replace(path + ".new", path)
+        print(f"copied: {', '.join(sorted(new))}; the old ones are in {old}"); return 0
+    sc = scripts_req(touched, gone)
+    if not w and not same and sc: global ARGS; ARGS = a; return script_main(n, p, head, sc, do)
+    installed = {f"programs/{w[0]}/{f}" for f in w[1]} if w else set()
+    extra = [t for t in touched if t not in installed and t not in same]
+    if extra: print("kept only, NOT installed: " + ", ".join(extra))
+    if not w and not same:
+        print(f"request {n}: nothing to install, these files already run")
+        if any(t.startswith("scripts/") for t in touched): print("note: it touches scripts/: the door's line is made only when the request holds nothing but scripts/backup/backup-*.sh or scripts/try-model/FILE")
+        return 0
+    if p.get("state") != "open" and not p.get("merged"): stop("this request was closed without merging")
+    if not w:
+        need = noinstall(same); bl = blockers(touched, gone)
+        if bl and do == "approve": stop("cannot approve as 'nothing to install': the request also touches or removes " + ", ".join(bl) + " (outside the installable files); split it or review it by hand")
+        if bl: print("WARNING, approve will stop: also touches or removes " + ", ".join(bl))
+        if do == "diff":
+            print("\n".join(need)); os.makedirs(SEEN, exist_ok=True); open(f"{SEEN}/{n}", "w").write("\n".join([head] + need)); return 0
+        if do in ("approve", "changes"):
+            me = whoami(); note = a[2].strip() if len(a) == 3 else ""
+            if len(note) < 15: stop("say in one sentence what you checked or what is wrong")
+            if do == "approve":
+                if me == p["user"]["login"]: stop("this is your own request: somebody else approves it")
+                if me not in MEMBERS: stop(f"{me} is no member account")
+                if (rd(f"{SEEN}/{n}") or b"").decode() != "\n".join([head] + need): stop(f"you have not read this version yet: run review {n} diff, then approve")
+            body = note + ("\n\n" + "\n".join(need) + "\n" if do == "approve" else "")
+            done = call(f"{REPO}/pulls/{n}/reviews", {"event": "APPROVED" if do == "approve" else "REQUEST_CHANGES", "body": body, "commit_id": head}); print(f"posted on Forgejo as {(done.get('user') or {}).get('login') or me}.")
+        print("\n".join(need)); print("nothing to install: approval is recorded on Forgejo, no install job needed."); return 0
+    what, new = w
+    if do == "diff":
+        for f, (x, y) in sorted(new.items()): print("\n".join(difflib.unified_diff((x or b"").decode("utf-8", "replace").split("\n"), y.decode("utf-8", "replace").split("\n"), f"running/{f}", f"request-{n}/{f}", lineterm="")))
+        os.makedirs(SEEN, exist_ok=True); open(f"{SEEN}/{n}", "w").write("\n".join([head] + lines(new))); return 0
+    if do in ("approve", "changes"):
+        me = whoami(); note = a[2].strip() if len(a) == 3 else ""
+        if len(note) < 15: stop("say in one sentence what you checked or what is wrong")
+        if do == "approve":
+            if me == p["user"]["login"]: stop("this is your own request: somebody else approves it")
+            if me not in MEMBERS: stop(f"{me} is no member account")
+            if (rd(f"{SEEN}/{n}") or b"").decode() != "\n".join([head] + lines(new)): stop(f"you have not read this version yet: run review {n} diff, read all of it, then approve")
+        body = note + ("\n\n" + "\n".join(lines(new)) + "\n" if do == "approve" else "")
+        done = call(f"{REPO}/pulls/{n}/reviews", {"event": "APPROVED" if do == "approve" else "REQUEST_CHANGES", "body": body, "commit_id": head}); print(f"posted on Forgejo as {(done.get('user') or {}).get('login') or me}.")
+        if call(f"{REPO}/pulls/{n}")["head"]["sha"] != head: stop("a new version was pushed meanwhile: read it and approve again")
+    elif do != "status": print(__doc__); return 1
+    state(n, p, head, w); return 0
+if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

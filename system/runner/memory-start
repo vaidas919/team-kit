@@ -1,0 +1,52 @@
+#!/bin/bash
+set -u; set -f; export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+[ "$(id -un)" = @TEAM_USER@ ] || { echo "   memory-start: run this as @TEAM_USER@"; exit 1; }
+export HOME=@TEAM_HOME@
+LIMG=ghcr.io/ggml-org/llama.cpp:server@sha256:9547102e04ebb17443c8251ee0dd7fddfe4ecfe5a770d8a8dfba6ad12abc84b0
+PIMG=docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+MD=@TEAM_HOME@/TeamBox/memory
+IP=172.18.0.30; MSUB=172.31.38.0/24; MIP=172.31.38.2; EIP=172.31.38.3; CIP=172.31.38.4
+DC=$(mktemp -d "${TMPDIR:-/tmp}/memory-start.XXXXXX") || exit 1; trap 'rm -rf "$DC"' EXIT
+D(){ DOCKER_CONFIG="$DC" DOCKER_HOST=unix://$HOME/.colima/team-vm/docker.sock docker "$@"; }
+running(){ [ "$(D inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]; }
+ours(){ [ "$(D inspect -f '{{index .Config.Labels "team"}}' "$1" 2>/dev/null)" = memory ]; }
+for d in models record idx prog; do
+  [ -d "$MD/$d" ] && [ ! -L "$MD/$d" ] || { echo "   memory-start: folder $MD/$d missing"; exit 1; }; done
+[ -f "$MD/models/nomic-embed-text.gguf" ] && [ -f "$MD/prog/memory.py" ] || { echo "   memory-start: model or program missing in $MD"; exit 1; }
+[ "$(D network inspect -f '{{index .Labels "team"}} {{.Internal}} {{range .IPAM.Config}}{{.Subnet}}{{end}}' mem-int 2>/dev/null)" = "memory true $MSUB" ] || { echo "   memory-start: network mem-int missing, not closed, or not $MSUB"; exit 1; }
+VMF(){ colima ssh -p team-vm -- sudo iptables "$@"; }
+allow(){ VMF -C DOCKER-USER "$@" 2>/dev/null || VMF -I DOCKER-USER 1 "$@" || { echo "   memory-start: could not add a firewall allow in the VM"; exit 1; }; }
+allow -s 172.18.0.0/16 -d $IP/32 -p tcp --dport 8090 -j ACCEPT
+allow -s $IP/32 -d 172.18.0.0/16 -p tcp --sport 8090 -m conntrack --ctstate ESTABLISHED -j ACCEPT
+allow -s $MIP/32 -d $EIP/32 -p tcp --dport 8080 -j ACCEPT
+allow -s $EIP/32 -d $MIP/32 -p tcp --sport 8080 -m conntrack --ctstate ESTABLISHED -j ACCEPT
+allow -s $CIP/32 -d $MIP/32 -p tcp --dport 8090 -j ACCEPT
+allow -s $MIP/32 -d $CIP/32 -p tcp --sport 8090 -m conntrack --ctstate ESTABLISHED -j ACCEPT
+for c in memory-embed memory; do
+  if D inspect "$c" >/dev/null 2>&1; then
+    ours "$c" || { echo "   memory-start: a container named $c exists and is not the team memory; not touched"; exit 1; }
+    if ! running "$c"; then
+      { mkdir -p "$MD/logs" && D logs --tail 2000 "$c" > "$MD/logs/$c-$(date -u +%Y%m%dT%H%M%SZ).log" 2>&1 \
+        && D inspect -f 'exit={{.State.ExitCode}} oom={{.State.OOMKilled}} finished={{.State.FinishedAt}} restarts={{.RestartCount}}' "$c" >> "$MD/logs/$c-exit.txt" 2>&1 \
+        && D rm -f "$c" >/dev/null 2>&1; } \
+        || { echo "   memory-start: could not save the logs of $c; container kept, not removed"; exit 1; }; fi; fi; done
+COMMON=(--label team=memory --read-only --tmpfs /tmp:rw,size=64m,noexec --cap-drop ALL --security-opt no-new-privileges
+        --user "$(id -u):$(id -g)")
+if ! running memory-embed; then
+  D run -d --name memory-embed --network mem-int --ip "$EIP" --network-alias memory-embed --memory 1g --cpus 1 --pids-limit 256 --rm --restart no "${COMMON[@]}" \
+    --mount "type=bind,source=$MD/models,target=/models,readonly" "$LIMG" -m /models/nomic-embed-text.gguf --host 0.0.0.0 --port 8080 --no-webui --no-slots -np 1 \
+    --embedding --pooling mean -c 2048 -b 2048 -ub 2048 -t 1 --alias nomic-embed-text >/dev/null \
+    || { echo "   memory-start: memory-embed did not start"; exit 1; }; fi
+if ! running memory; then
+  D run -d --name memory --network mem-int --ip "$MIP" --memory 768m --pids-limit 64 --restart on-failure -e PYTHONDONTWRITEBYTECODE=1 "${COMMON[@]}" \
+    --mount "type=bind,source=$MD/record,target=/mem,readonly" --mount "type=bind,source=$MD/idx,target=/idx" \
+    --mount "type=bind,source=$MD/prog,target=/prog,readonly" --entrypoint python3 "$PIMG" -I /prog/memory.py serve >/dev/null \
+    || { echo "   memory-start: memory did not start"; exit 1; }
+  D network connect --ip "$IP" agents memory || { D stop memory >/dev/null 2>&1; echo "   memory-start: could not put memory on agents at $IP"; exit 1; }; fi
+if ! D inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' chat 2>/dev/null | grep -qw mem-int; then
+  D network connect --ip "$CIP" mem-int chat >/dev/null 2>&1 || echo "   memory-start: the chat app could not join mem-int; quick answers stay off"; fi
+for k in $(seq 60); do D exec memory python3 -I -c 'import urllib.request,sys; sys.exit(0 if urllib.request.urlopen("http://127.0.0.1:8090/health",timeout=3).status==200 else 1)' 2>/dev/null && break; sleep 2; done
+st=$(D exec memory python3 -I -c 'import urllib.request,json; d=json.load(urllib.request.urlopen("http://127.0.0.1:8090/status",timeout=10)); print(d["files"],"files,",d["passages"],"passages,",d["with_meaning_vectors"],"with meaning vectors; embedder:",d["embedder"])' 2>/dev/null) \
+  || { echo "   memory-start: memory does not answer"; exit 1; }
+echo "   team memory: $st"
+echo "   members search it: curl -s --noproxy '*' 'http://$IP:8090/search?q=WORDS&format=text'  (also /file?src=, /list?prefix=, /status)"

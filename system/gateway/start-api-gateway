@@ -1,0 +1,12 @@
+#!/bin/bash
+set -euo pipefail
+D=(/opt/homebrew/bin/docker --host "unix://$HOME/.colima/team-vm/docker.sock")
+G="$HOME/TeamBox/gateway"
+case "${1:-status}" in
+  start)
+    "${D[@]}" rm -f api-gateway >/dev/null 2>&1 || true
+    EGRESS_PROXY=172.18.0.10:3129 bash "$HOME/TeamBox/gateway/launch.d/api-gateway.sh" ;;
+  stop) "${D[@]}" rm -f api-gateway ;;
+  status) "${D[@]}" ps --filter name=api-gateway --format '{{.Names}} {{.Status}} {{.Ports}}' ;;
+  *) echo "usage: $0 start|stop|status" >&2; exit 2 ;;
+esac

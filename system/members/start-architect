@@ -1,0 +1,65 @@
+#!/bin/bash
+set -eu
+export PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
+
+[ "$(id -un)" = @TEAM_USER@ ] &&
+[ "$HOME" = @TEAM_HOME@ ] || {
+  echo "Run this launcher as @TEAM_USER@."
+  exit 1
+}
+
+JOB="A message is waiting for you in /workspace/inbox. Follow /workspace/CLAUDE.md, section Every run, step by step: one job, one reply file in /workspace/outbox/chat/, START.md updated, answered messages moved to inbox/done, .task-done touched."
+case "$*" in
+  --chat|--chat-fresh) set -- -p "$JOB" --permission-mode auto --max-turns 120 --model sonnet --output-format json ;;
+  *) echo "This launcher is used by the runner only (--chat or --chat-fresh)."; exit 1 ;;
+esac
+
+O="$HOME/.agent-audit/agent-oversight.sh"
+[ -x "$O" ] || { echo "Oversight script missing: $O"; exit 1; }
+"$O" --quiet || { echo "Not starting: oversight found FAIL items (see above)."; exit 1; }
+(trap '' HUP; exec "$O" --monitor) </dev/null >>"$HOME/.agent-audit/monitor.log" 2>&1 &
+
+base="$HOME/TeamBox"
+terminal=""
+if [ -t 0 ] && [ -t 1 ]; then
+  terminal="-it"
+fi
+
+GW=(/opt/homebrew/bin/docker --host "unix://$HOME/.colima/team-vm/docker.sock")
+[ -s "$HOME/TeamBox/gateway/api.key" ] || { echo "No API key: put your own Claude API key into $HOME/TeamBox/gateway/api.key (mode 600)."; exit 1; }
+AGTOK=(--env ANTHROPIC_API_KEY=held-by-gateway)
+if [ "$("${GW[@]}" inspect -f '{{.State.Running}}' gw-architect 2>/dev/null)" != "true" ]; then
+"${GW[@]}" rm -f gw-architect >/dev/null 2>&1 || true
+EGRESS_PROXY=172.18.0.10:3129 bash "$HOME/TeamBox/gateway/launch.d/gw-architect.sh" >/dev/null
+sleep 1
+fi
+MOD=(); m=$(head -n 1 "$HOME/TeamBox/gateway/model.architect" 2>/dev/null || true)
+case "$m" in claude-haiku-5-5|claude-sonnet-5-5|claude-sonnet-5-6) MOD=(--env "ANTHROPIC_DEFAULT_SONNET_MODEL=$m") ;; esac
+exec /opt/homebrew/bin/docker \
+  --host "unix://$HOME/.colima/team-vm/docker.sock" \
+  run --rm --init ${terminal} \
+  --name "architect-$(date -u +%Y%m%dT%H%M%SZ)-$$" \
+  --label agent=architect \
+  --network container:gw-architect \
+  --env ANTHROPIC_BASE_URL=http://127.0.0.1:8795/architect \
+  --user "$(id -u):$(id -g)" \
+  --cap-drop ALL \
+  --security-opt no-new-privileges=true \
+  --read-only \
+  --pids-limit 256 \
+  --cpus 0.5 \
+  --memory 2g \
+  --tmpfs /tmp:rw,nosuid,nodev,size=512m,mode=1777 \
+  --mount "type=bind,source=$base/architect-home,target=/home/claude" \
+  --mount "type=bind,source=$base/architect-work,target=/workspace" \
+  --mount "type=bind,source=$base/shared,target=/shared,readonly" \
+  --mount "type=bind,source=$base/architect-work/decisions,target=/team-decisions,readonly" \
+  --security-opt "seccomp=$HOME/TeamBox/profiles/agent-userns-v1.json" \
+  --security-opt apparmor=agent-bwrap \
+  --env HOME=/home/claude \
+  --env CLAUDE_CONFIG_DIR=/home/claude/.claude \
+  --env ENABLE_CLAUDEAI_MCP_SERVERS=false \
+  ${AGTOK[@]+"${AGTOK[@]}"} \
+  ${MOD[@]+"${MOD[@]}"} \
+  --workdir /workspace \
+  local/team-member:v1 --settings '{"disableClaudeAiConnectors":true,"syncClaudeAiPlugins":false,"syncClaudeAiSkills":false}' "$@"

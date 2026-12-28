@@ -1,0 +1,112 @@
+#!/bin/bash
+set -u
+set -o pipefail
+umask 077
+MD=@TEAM_HOME@/TeamBox/memory
+SH=@TEAM_HOME@/TeamBox/shared
+CW=@TEAM_HOME@/TeamBox
+LOG="$SH/memory-feed.log"
+STATE="$MD/feed-state"
+LOCK="$MD/feed.lock"
+PIMG=docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+export HOME=@TEAM_HOME@
+export PATH=/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin
+export COPYFILE_DISABLE=1
+DC=$(mktemp -d "${TMPDIR:-/tmp}/feed.XXXXXX") || exit 1
+D(){ DOCKER_CONFIG="$DC" DOCKER_HOST=unix://$HOME/.colima/team-vm/docker.sock docker "$@"; }
+now(){ date -u +%Y%m%dT%H%M%SZ; }
+say(){ echo "$(now) $*" >> "$LOG"; echo "$*"; }
+cleanup(){ rm -rf "$DC"; [ -f "$LOCK/pid" ] && [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ] && rm -rf "$LOCK"; }
+trap cleanup EXIT
+
+[ "$(id -un)" = @TEAM_USER@ ] || { echo "STOP: not @TEAM_USER@"; exit 1; }
+for p in "$SH"; do
+  { [ -d "$p" ] && [ ! -L "$p" ]; } || { echo "STOP: $p missing or a link"; exit 1; }
+done
+for p in "$MD" "$MD/record" "$MD/prog"; do
+  { [ -d "$p" ] && [ ! -L "$p" ]; } || { echo "STOP: $p missing or a link"; exit 1; }
+done
+[ -f "$MD/record/sources.tsv" ] || { echo "STOP: $MD/record/sources.tsv missing"; exit 1; }
+D image inspect "$PIMG" >/dev/null 2>&1 || { echo "STOP: image not present"; exit 1; }
+[ "$(D inspect -f '{{index .Config.Labels "team"}}' memory 2>/dev/null)" = memory ] || { echo "STOP: memory container is not ours"; exit 1; }
+mkdir -p "$STATE" || exit 1
+
+if ! mkdir "$LOCK" 2>/dev/null; then
+  op=$(cat "$LOCK/pid" 2>/dev/null || echo 0)
+  old=$(find "$LOCK" -maxdepth 0 -mmin +30 2>/dev/null | wc -l | tr -d ' ')
+  if kill -0 "$op" 2>/dev/null && [ "$old" = 0 ]; then echo "feed already running (pid $op)"; exit 0; fi
+  say "stale lock (pid $op) taken over"
+  rm -rf "$LOCK"; mkdir "$LOCK" || exit 1
+fi
+echo $$ > "$LOCK/pid"
+
+SOURCES='shared|tar|'"$SH"'|.
+notes-builder|tar|'"$CW"'/builder-work|notes
+notes-maker|tar|'"$CW"'/maker-work|notes
+notes-reviewer|tar|'"$CW"'/reviewer-work|notes
+notes-lead|tar|'"$CW"'/lead-work|notes
+notes-architect|tar|'"$CW"'/architect-work|notes
+chat|chat|@DROP_DIR@/team-chat-mirror|messages.jsonl'
+
+EXCL=(--exclude=.git --exclude=__pycache__ --exclude=node_modules --exclude=.claude --exclude=.ssh --exclude=memory-feed.log --exclude='*.sqlite' --exclude='*.token')
+
+PREP(){ # $1 = args for memory.py (prep NAME | chat)
+  D run --rm -i --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+    --memory 512m --pids-limit 64 -e PYTHONDONTWRITEBYTECODE=1 \
+    --mount type=bind,source=$MD/record,target=/mem --mount type=bind,source=$MD/prog,target=/prog,readonly \
+    --entrypoint python3 "$PIMG" -I /prog/memory.py $1
+}
+LIST(){ # $1=dir $2=sub: files the tar would carry (same excludes as EXCL); NUL separated
+  ( cd "$1" && find $2 -type f ! -name memory-feed.log ! -name '*.sqlite' ! -name '*.token' \
+      ! -path '*/.git/*' ! -path '*/__pycache__/*' ! -path '*/node_modules/*' ! -path '*/.claude/*' ! -path '*/.ssh/*' -print0 2>/dev/null )
+}
+HASH(){ # names, sizes, mtimes of the carried files (not contents); prints nothing if there are none or stat fails
+  local l
+  l=$(cd "$1" && LIST "$1" "$2" | sort -z | xargs -0 stat -f '%N %z %m' 2>/dev/null) || return 0
+  [ -n "$l" ] || return 0
+  ( cd "$1" && printf '%s\n' "$l" | shasum -a 256 | cut -c1-64 )
+}
+
+FED=0; FAILS=0; BACKED=0
+while IFS='|' read -r name kind dir sub; do
+  [ -n "$name" ] || continue
+  miss=0
+  for f in $sub; do [ -e "$dir/$f" ] || { miss=1; }; done
+  if [ "$miss" = 1 ]; then say "$name: nothing there yet"; continue; fi
+  h=$(HASH "$dir" "$sub")
+  if [ -z "$h" ]; then say "$name: no files yet"; continue; fi
+  files=$(LIST "$dir" "$sub" | tr -cd '\0' | wc -c | tr -d ' ')
+  if [ "$(cat "$STATE/$name" 2>/dev/null)" = "$h" ]; then say "$name: skip files=$files"; continue; fi
+  if [ "$BACKED" = 0 ]; then
+    BK="$MD/backup-$(date -u +%Y%m%d)"
+    if [ ! -d "$BK" ]; then
+      TMPB="$BK.tmp"
+      case "$TMPB" in "$MD"/backup-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].tmp) ;; *) say "STOP: bad backup name"; exit 1;; esac
+      [ -d "$TMPB" ] && [ ! -L "$TMPB" ] && rm -rf -- "$TMPB"
+      { mkdir "$TMPB" && cp -Rp "$MD/record/." "$TMPB/" && mv "$TMPB" "$BK"; } \
+        || { rm -rf -- "$TMPB"; say "STOP: backup failed, nothing fed"; exit 1; }
+    fi
+    CUT=$(date -u -v-3d +%Y%m%d)
+    for old in "$MD"/backup-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]; do
+      [ -d "$old" ] && [ ! -L "$old" ] || continue
+      od=${old##*/backup-}
+      case "$od" in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) continue;; esac
+      [ "$od" -lt "$CUT" ] && rm -rf -- "$old"
+    done || true
+    BACKED=1
+  fi
+  if [ "$kind" = tar ] || [ "$kind" = files ]; then
+    tar -C "$dir" "${EXCL[@]}" -cf - $sub | PREP "prep $name" >/dev/null 2>"$DC/err"; rc=$?
+  else
+    PREP chat < "$dir/$sub" >/dev/null 2>"$DC/err"; rc=$?
+  fi
+  if [ "$rc" = 0 ]; then echo "$h" > "$STATE/$name"; FED=$((FED+1)); say "$name: ok files=$files"
+  else say "$name: fail rc=$rc"; FAILS=$((FAILS+1)); fi
+done <<< "$SOURCES"
+
+say "sources.tsv lines=$(D run --rm --network none --user "$(id -u):$(id -g)" --mount type=bind,source=$MD/record,target=/mem,readonly --entrypoint wc "$PIMG" -l /mem/sources.tsv 2>/dev/null | cut -d' ' -f1)"
+
+RC=0
+[ "$FAILS" = 0 ] || RC=1
+say "done fed=$FED fails=$FAILS"
+exit $RC

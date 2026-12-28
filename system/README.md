@@ -1,0 +1,54 @@
+# The whole system
+
+Everything in the folder above is the small kit: one script, plain files. This folder is the full setup, rebuilt from scratch by one script on an empty Mac:
+a team of five AI members with roles, each in its own locked container, with a team chat, a team memory, a private code server and a free local model.
+
+    owner (browser) ── team chat ── runner ── members (containers) ── gateway ── Claude API (your own key)
+                                      │              │
+                          local model (Ollama)       ├── team memory (search over chat, decisions, handbook)
+                                                     ├── code server (Forgejo, on this Mac only)
+                                                     └── way out (proxy with a short list of allowed sites)
+
+| Role | Does |
+|---|---|
+| owner | the person; talks in the chat, decides goals, money and publishing |
+| lead | keeps work moving, settles questions, checks proof |
+| architect | technical decisions, the decision store, install jobs |
+| builder, maker, reviewer | write, make, and check each other's work |
+
+## What you need
+- A Mac with Apple silicon, 16 GB memory, about 45 GB free disk. Use a separate, non-administrator Mac account for the team.
+- `brew install colima docker ollama node git`
+- Your own Claude API key. The setup works with an API key only, not with a Claude subscription login.
+
+## Install
+In the team's account:
+
+    git clone https://github.com/vaidas919/team-kit && cd team-kit/system
+    cp team.conf.example team.conf        # change ports or folders if you like
+    ./install.sh                          # first time: 10 to 40 minutes, mostly downloads
+
+Then two things only a person can do:
+1. Step 8 prints one command for an administrator. It copies the start programs to a folder that belongs to root, so the team cannot change its own guards. Read it, run it once.
+2. Put your API key into `~/TeamBox/gateway/api.key` and run `chmod 600` on it. The gateway is the only program that reads it; members see a placeholder.
+
+Then:
+
+    ./team start        # and: ./team status, ./team stop
+    ./check.sh          # looks at every piece, changes nothing
+
+Open the chat on http://127.0.0.1:7800. Its password is in `~/TeamBox/chat-host/secret/password`; the code server logins are in `~/.team-keys/`. All of them are made fresh on your machine.
+Running `install.sh` again repairs what is missing and keeps your data.
+
+## Limits you can set
+- `gateway/guard.json`: spend per day in US dollars (`usd_per_day`), largest message for each member.
+- `gateway/caps.json`: calls per hour for each member.
+- `gateway/model.<member>`: which model a member uses, e.g. `claude-haiku-5-5` for the cheap one.
+- `egress/cfg/allowlist.txt`: the sites members can reach. Everything else is closed.
+
+## What is in the folders
+`vm/` virtual machine and firewall, `images/` the member image, `profiles/` container restrictions, `gateway/` key holder and spending limits, `egress/` way out,
+`chat/` the team chat, `memory/` search, `decisions/` what the owner decided and how it is put in front of a member, `forge/` code server, `members/` role rules and starters,
+`runner/` what wakes members, keeps the memory fed and does the few jobs on the Mac (the "door"), `checks/` a safety check before every start.
+
+Moving an existing team: see [MOVING.md](docs/MOVING.md). What is not included and why: [TERMS.md](docs/TERMS.md).

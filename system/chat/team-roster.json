@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "roles": [
+    {
+      "id": "owner",
+      "name": "Owner",
+      "kind": "owner",
+      "title": "owner",
+      "colour": "#000080",
+      "colourDark": "#8f9fe6",
+      "avatar": false,
+      "order": 0,
+      "active": true,
+      "usage": false
+    },
+    {
+      "id": "lead",
+      "name": "lead",
+      "kind": "lead",
+      "title": "team lead",
+      "colour": "#6a2890",
+      "colourDark": "#c99ae2",
+      "avatar": false,
+      "order": 10,
+      "active": true,
+      "usage": true
+    },
+    {
+      "id": "architect",
+      "name": "architect",
+      "kind": "lead",
+      "title": "architect",
+      "colour": "#2d6a4f",
+      "colourDark": "#7cc4a0",
+      "avatar": false,
+      "order": 20,
+      "active": true,
+      "usage": false
+    },
+    {
+      "id": "builder",
+      "name": "builder",
+      "kind": "developer",
+      "title": "builder",
+      "colour": "#8a6d1f",
+      "colourDark": "#e0b440",
+      "avatar": true,
+      "order": 30,
+      "active": true,
+      "usage": true
+    },
+    {
+      "id": "maker",
+      "name": "maker",
+      "kind": "developer",
+      "title": "maker",
+      "colour": "#1b7f6b",
+      "colourDark": "#6fd0bb",
+      "avatar": true,
+      "order": 50,
+      "active": true,
+      "usage": true
+    },
+    {
+      "id": "reviewer",
+      "name": "reviewer",
+      "kind": "designer",
+      "title": "reviewer",
+      "colour": "#c2512f",
+      "colourDark": "#f0906f",
+      "avatar": false,
+      "order": 60,
+      "active": true,
+      "usage": true
+    }
+  ]
+}

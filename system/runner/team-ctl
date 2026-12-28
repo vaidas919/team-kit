@@ -1,0 +1,13 @@
+#!/bin/bash
+set -u; export PATH=/usr/bin:/bin HOME=@TEAM_HOME@
+[ "$(id -un)" = @TEAM_USER@ ] || { echo "not @TEAM_USER@"; exit 1; }
+LOG=$HOME/TeamBox/shared/team-start.log; S=@TEAM_ROOT@/team-start
+case "${SSH_ORIGINAL_COMMAND:-status}" in
+  start)  if pgrep -u @TEAM_USER@ -f "$S" >/dev/null; then echo "team already running"; exit 0; fi
+          echo "=== start $(date -u +%FT%TZ)" >> "$LOG"
+          nohup /usr/bin/perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' "$S" < /dev/null >> "$LOG" 2>&1 &
+          sleep 2; pgrep -u @TEAM_USER@ -f "$S" >/dev/null && echo "team starting (log $LOG)" || { echo "team-start ended at once:"; tail -15 "$LOG"; exit 1; } ;;
+  stop)   pkill -INT -u @TEAM_USER@ -f "$S" && echo "team stopping (Ctrl-C sent)" || echo "team not running" ;;
+  status) pgrep -u @TEAM_USER@ -fl "$S" || echo "team not running"; tail -8 "$LOG" 2>/dev/null ;;
+  *)      echo "use: start | stop | status"; exit 2 ;;
+esac

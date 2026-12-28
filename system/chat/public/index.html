@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Team chat</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/roster.js"></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>Team chat</h1>
+    <span id="limits" title="Max plan usage: 5-hour window and week" hidden></span>
+    <nav id="tabs" aria-label="Views"></nav>
+    <button id="refresh" type="button" hidden>Reconnect</button>
+  </header>
+  <aside id="backlog-box" aria-label="Token spend, priorities, team queue, now, liked, and waiting on Owner">
+    <section id="usage-box" aria-label="Token spend" hidden>
+      <h2 id="usage-title">Token spend</h2>
+      <p id="usage-sum"></p>
+      <p id="usage-reading" hidden></p>
+      <ol id="usage-roles"></ol>
+      <p id="usage-meta" class="meta"></p>
+    </section>
+    <h2 id="prio-title">Priorities</h2>
+    <ol id="prio"></ol>
+    <p id="prio-meta" class="meta"></p>
+    <div class="prio-mine">
+      <button id="prio-add" type="button">Add</button>
+      <button id="prio-cancel" type="button" hidden>Undo</button>
+    </div>
+    <section id="queue-box" aria-label="Team queue" hidden>
+      <h2 id="queue-title">Team queue</h2>
+      <ol id="queue"></ol>
+      <p id="queue-meta" class="meta"></p>
+    </section>
+    <h2 id="now-title">Now</h2>
+    <ol id="now"></ol>
+    <div class="now-mine">
+      <button id="now-set" type="button">Set mine</button>
+      <button id="now-clear" type="button">Clear mine</button>
+    </div>
+    <section id="liked-box" aria-label="Liked" hidden>
+      <h2 id="liked-title">Liked</h2>
+      <p id="liked-karma"></p>
+      <ol id="liked"></ol>
+      <p id="liked-meta" class="meta"></p>
+    </section>
+    <h2 id="backlog-title">Waiting on you</h2>
+    <ol id="backlog"></ol>
+  </aside>
+  <main>
+    <p class="note">Updates by itself. "All" shows every conversation in one timeline. A message sent in "All" goes to
+      the lead; add @builder, @maker ... (anywhere in the text) to include them too, or @all for everyone. To send to one participant only, use Reply or open their view. The button always says who will get it.
+      Enter sends, Shift+Enter starts a new line. Below the last message: each agent's state from the runner (working, idle, paused or unknown) and, after you send, a time counter until the first reply arrives. Paste a picture into the box (Cmd+V) or drop a picture file on the page: a small preview shows above it. Drop a .md or .txt file to put its text into the box (up to 8000 characters per message). Big or non-PNG/JPEG pictures are converted to PNG/JPEG under 2 MB first.
+      Each message has a number (#12) you can quote.</p>
+    <section id="inbox-view" aria-label="Inbox: waiting for Owner"></section>
+    <section id="board-view" aria-label="Kanban board"></section>
+    <section id="proposals-view" aria-label="Proposals: waiting for Owner"></section>
+    <ol id="messages" aria-live="polite"></ol>
+    <p id="working" hidden></p>
+  </main>
+  <footer>
+    <div id="attach" class="attach" hidden aria-live="polite"></div>
+    <textarea id="text" rows="3" maxlength="8000" placeholder="Message"></textarea>
+    <button id="send" type="button">Send</button>
+    <span id="status" role="status"></span>
+    <p id="goes-to" class="meta" aria-live="polite"></p>
+  </footer>
+</body>
+</html>

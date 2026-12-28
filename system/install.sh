@@ -1,0 +1,107 @@
+#!/bin/bash
+# Builds the whole team on an empty Mac: virtual machine, images, networks, code server, chat, memory, local model, members.
+# Run it in the team's own Mac account:   system/install.sh            (running it again repairs and updates; data is kept)
+set -euo pipefail; export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; umask 022
+S=$(cd "$(dirname "$0")" && pwd); cd "$S"; T0=$SECONDS; N=9
+say(){ printf '\n[%s/%s] %s (%ss)\n' "$1" "$N" "$2" "$((SECONDS-T0))"; }
+die(){ echo "STOP: $*" >&2; exit 1; }
+CONF=${TEAM_CONF:-$S/team.conf}; [ -f "$CONF" ] || cp "$S/team.conf.example" "$CONF"; . "$CONF"
+. "$S/images/pins"; MEMBERS="architect lead builder maker reviewer"; B=$TEAM_HOME/TeamBox; U=$(id -un)
+( while sleep 15; do printf '  ... still working (%ss)\n' "$((SECONDS-T0))"; done ) & HB=$!; trap 'kill $HB 2>/dev/null || true' EXIT
+
+say 1 "check this Mac"
+[ "$(uname -s)/$(uname -m)" = Darwin/arm64 ] || die "this recipe is for a Mac with Apple silicon"
+[ "$(id -u)" != 0 ] || die "run it as the team's own account, not as root"
+[ "$HOME" = "$TEAM_HOME" ] || die "TEAM_HOME in team.conf is not the home of this account"
+for v in "$TEAM_HOME" "$TEAM_ROOT" "$DROP_DIR"; do [[ $v =~ ^/[A-Za-z0-9._/-]+$ ]] || die "a folder in team.conf has a space or an odd sign: $v"; done
+for v in "$CHAT_PORT" "$FORGE_PORT" "$WINDOW_PORT" "$MODEL_PORT" "$VM_CPUS" "$VM_MEMORY_GB" "$VM_DISK_GB"; do [[ $v =~ ^[0-9]+$ ]] || die "a number in team.conf is wrong: $v"; done
+miss=; for c in colima docker ollama node python3 git; do command -v $c >/dev/null || miss="$miss $c"; done
+[ -z "$miss" ] || die "missing:$miss. Install with: brew install colima docker ollama node git"
+[[ $OWNER_USER =~ ^[A-Za-z0-9._-]+$ && $U =~ ^[A-Za-z0-9._-]+$ && $CLAUDE_CODE_VERSION =~ ^[A-Za-z0-9.-]+$ ]] || die "a name in team.conf has an odd sign"
+chmod 700 "$TEAM_HOME"; open=
+for u in /Users/*/; do u=${u%/}; case $u in "$HOME"|/Users/Shared) continue;; esac; [[ $HOME == "$u"/* ]] && continue; [ -r "$u" ] && [ -x "$u" ] && open="$open $u"; done
+[ -z "$open" ] || die "this account can look into:$open. The safety check would refuse to start the team. An administrator closes it with: sudo chmod 700$open"
+
+say 2 "put the files in place"
+render(){ # file -> stdout, settings filled in
+  sed -e "s#@TEAM_HOME@#$TEAM_HOME#g" -e "s#@TEAM_ROOT@#$TEAM_ROOT#g" -e "s#@DROP_DIR@#$DROP_DIR#g" -e "s#@TEAM_USER@#$U#g" -e "s#@OWNER_USER@#$OWNER_USER#g" \
+      -e "s#@CHAT_PORT@#$CHAT_PORT#g" -e "s#@FORGE_PORT@#$FORGE_PORT#g" -e "s#@WINDOW_PORT@#$WINDOW_PORT#g" -e "s#@MODEL_PORT@#$MODEL_PORT#g" \
+      -e "s#@VM_CPUS@#$VM_CPUS#g" -e "s#@VM_MEMORY_GB@#$VM_MEMORY_GB#g" -e "s#@VM_DISK_GB@#$VM_DISK_GB#g" -e "s#@CIMG@#$CIMG#g" -e "s#@FIMG@#$FIMG#g" -e "s#@MEMBERS@#$MEMBERS#g" -e "s#@MEMBERS_COMMA@#${MEMBERS// /,}#g" "$1"; }
+put(){ mkdir -p "$(dirname "$2")"; render "$1" > "$2.new"; chmod "${3:-644}" "$2.new"; mv -f "$2.new" "$2"; }
+tree(){ (cd "$1"; find . -type f) | while read -r f; do put "$1/$f" "$2/$f" "${3:-644}"; done; }
+mkdir -p "$B"/{shared/knowledge,shared/rules,chat-host/{data,secret},memory/{models,prog,record/src,idx/tmp,feed-state,logs},gateway/state,egress,team-tools,drop} "$TEAM_HOME/bin" "$DROP_DIR"/{undelivered,team-chat-mirror}
+if [ "$OWNER_USER" = "$U" ]; then mkdir -p "$DROP_DIR/to-team"; elif [ ! -d "$DROP_DIR/to-team" ]; then echo "   messages from the account $OWNER_USER need their own folder. An administrator runs: sudo install -d -o $OWNER_USER -m 755 $DROP_DIR/to-team"; fi
+chmod 700 "$B" "$B/memory" "$B/gateway" "$B/chat-host/secret"
+tree profiles "$B/profiles"; tree egress "$B/egress"
+# the team may have installed newer versions of its own chat and memory: those stay, unless you run UPDATE=yes ./install.sh
+if [ ! -f "$B/chat-host/app/server.js" ] || [ "${UPDATE:-}" = yes ]; then
+  [ ! -d "$B/chat-host/app" ] || chmod -R u+w "$B/chat-host/app"; tree chat "$B/chat-host/app"; rm -f "$B/chat-host/app/start-chat"; fi
+if [ ! -f "$B/memory/prog/memory.py" ] || [ "${UPDATE:-}" = yes ]; then put memory/memory.py "$B/memory/prog/memory.py"; fi
+put chat/start-chat "$B/chat-host/start-chat"
+mkdir -p "$B/shared/programs-running"/{chat/public,memory}
+cp -f "$B/memory/prog/memory.py" "$B/shared/programs-running/memory/"; for f in local-first.js server.js public/app.js public/index.html public/style.css; do cp -f "$B/chat-host/app/$f" "$B/shared/programs-running/chat/$f"; done
+put gateway/gateway.py "$B/gateway/gateway.py"; tree gateway/launch.d "$B/gateway/launch.d"
+for f in guard.json caps.json; do [ -f "$B/gateway/$f" ] || put gateway/$f "$B/gateway/$f"; done
+put gateway/report "$TEAM_HOME/bin/gw-report" 755; put checks/agent-oversight.sh "$TEAM_HOME/.agent-audit/agent-oversight.sh" 755
+[ -f "$B/architect-work/TASKS.md" ] || { mkdir -p "$B/architect-work"; printf '# Tasks\n\nOne line per task: - [ ] task | why: ... | with: member | left: next step\n' > "$B/architect-work/TASKS.md"; }
+[ -f "$B/memory/record/sources.tsv" ] || : > "$B/memory/record/sources.tsv"
+for m in $MEMBERS; do
+  mkdir -p "$B/$m-home/.claude" "$B/$m-work"/{inbox/done,outbox/chat,notes} "$B/chat-host/in-$m" "$B/team-tools/$m"
+  { render members/rules-common.md; render members/rules-$m.md; } > "$B/$m-work/CLAUDE.md"; put members/settings.json "$B/$m-home/.claude/settings.json"
+  put members/start-$m "$TEAM_HOME/bin/start-$m" 700; put members/merge "$B/team-tools/$m/merge" 755; echo "$m" > "$B/team-tools/$m/name"; [ -f "$B/team-tools/$m/repos.json" ] || echo '[]' > "$B/team-tools/$m/repos.json"
+  [ $m = architect ] || { put members/review "$B/$m-home/review" 755; echo "$m" > "$B/$m-home/.review-as"; }
+  [ -f "$B/$m-work/handoff.md" ] || echo "First run: nothing done yet." > "$B/$m-work/handoff.md"
+  [ -f "$B/$m-home/.claude/.claude.json" ] || echo '{"hasCompletedOnboarding": true}' > "$B/$m-home/.claude/.claude.json"
+done
+mkdir -p "$B/architect-work"/{decisions,outbox/mac}; [ -f "$B/architect-work/START.md" ] || echo "Nothing open." > "$B/architect-work/START.md"
+for f in attach.py store.py brief-member.py; do put decisions/$f "$B/architect-work/decisions/$f" 755; done
+[ -f "$B/architect-work/decisions/decisions.json" ] || put decisions/decisions.json "$B/architect-work/decisions/decisions.json" 600
+R=$(mktemp -d); tree runner "$R"; chmod 755 "$R"/{forge-reach,memory-feed,memory-start,team-ctl,team-start}
+if cmp -s <(cd "$R" && cat *) <(cd "$TEAM_ROOT" 2>/dev/null && cat $(ls "$R")); then :
+elif [[ $TEAM_ROOT == "$TEAM_HOME"/* ]]; then mkdir -p "$TEAM_ROOT"; cp -p "$R"/* "$TEAM_ROOT/"
+else rm -rf "$B/drop/runner"; mkdir -p "$B/drop/runner"; cp -p "$R"/* "$B/drop/runner/"; NEEDROOT=1; fi; rm -rf "$R"
+
+say 3 "virtual machine"
+Y="$TEAM_HOME/.colima/team-vm/colima.yaml"
+if colima list 2>/dev/null | grep -Eq '^team-vm +Running'; then echo "   already running"; else put vm/colima.yaml "$Y"; put vm/override.yaml "$TEAM_HOME/.colima/_lima/_config/override.yaml"; colima start team-vm 2>&1 | tail -3; fi
+D(){ docker --host "unix://$TEAM_HOME/.colima/team-vm/docker.sock" "$@"; }
+! lsof -nP -a -u "$U" -iTCP -sTCP:LISTEN 2>/dev/null | grep -E '^limactl.*TCP \*:' || { colima stop team-vm; die "the virtual machine opened a port to the network (above); it was stopped"; }
+D version >/dev/null || die "Docker in the virtual machine does not answer"
+
+say 4 "images"
+D build --build-arg BASE="$BIMG" --build-arg CLAUDE_CODE_VERSION="$CLAUDE_CODE_VERSION" -t local/team-member:v1 -f images/Dockerfile.member images 2>&1 | tail -2
+for i in "$CIMG" "$FIMG" "$PIMG" "$LIMG"; do D image inspect "$i" >/dev/null 2>&1 || D pull -q "$i"; done
+
+say 5 "networks"
+D network inspect agents >/dev/null 2>&1 || D network create --internal --subnet 172.18.0.0/16 agents >/dev/null
+D network inspect egress-out >/dev/null 2>&1 || D network create --subnet 172.19.0.0/16 egress-out >/dev/null
+D network inspect mem-int >/dev/null 2>&1 || D network create --internal --subnet 172.31.38.0/24 --label team=memory mem-int >/dev/null
+
+say 6 "local model"
+if ! curl -s -m 3 "http://127.0.0.1:$MODEL_PORT/api/version" >/dev/null; then OLLAMA_HOST=127.0.0.1:$MODEL_PORT ollama serve >/dev/null 2>&1 & OP=$!; for _ in $(seq 30); do curl -s -m 2 "http://127.0.0.1:$MODEL_PORT/api/version" >/dev/null && break; sleep 1; done; fi
+for m in qwen2.5:7b-instruct nomic-embed-text; do OLLAMA_HOST=127.0.0.1:$MODEL_PORT ollama show $m >/dev/null 2>&1 || OLLAMA_HOST=127.0.0.1:$MODEL_PORT ollama pull $m 2>&1 | tail -1; done
+if [ ! -s "$B/memory/models/nomic-embed-text.gguf" ]; then
+  g=$(OLLAMA_HOST=127.0.0.1:$MODEL_PORT ollama show nomic-embed-text --modelfile | awk '/^FROM \//{print $2; exit}'); [ -f "$g" ] || die "the file of nomic-embed-text was not found"
+  cp "$g" "$B/memory/models/nomic-embed-text.gguf"; fi
+if [ ! -f "$B/architect-work/decisions/decisions.vec" ]; then echo "work goes on" | OLLAMA_URL=http://127.0.0.1:$MODEL_PORT /usr/bin/python3 -I "$B/architect-work/decisions/store.py" find >/dev/null || echo "   the decision search is made at the first start"; fi
+[ -z "${OP:-}" ] || kill "$OP" 2>/dev/null || true
+
+say 7 "code server, chat and way out"
+for p in password viewer-password; do f="$B/chat-host/secret/$p"; [ -s "$f" ] || (umask 077; openssl rand -base64 18 | tr -d '\n' > "$f"); done
+for x in forge/start-forge egress/start-egress; do render $x > "$B/.x"; bash "$B/.x"; rm -f "$B/.x"; done
+bash "$B/chat-host/start-chat"; D inspect api-gateway >/dev/null 2>&1 || EGRESS_PROXY=172.18.0.10:3129 DOCKER_HOST= bash "$B/gateway/launch.d/api-gateway.sh"
+FORGE_PORT=$FORGE_PORT TEAM_HOME=$TEAM_HOME /usr/bin/python3 -I forge/setup-forge.py "$TEAM_HOME" "$FORGE_PORT" "$S" $MEMBERS
+
+say 8 "team programs"
+if [ -n "${NEEDROOT:-}" ]; then
+  echo "   The start programs belong to root, so the team cannot change them. An administrator runs once:"
+  h=$(cd "$B/drop/runner" && cat * | shasum -a 256 | cut -c1-64)
+  echo "   (it copies them to a folder of root first, and stops if they are not the ones made just now)"
+  echo "   sudo /bin/bash -c 'set -eu; T=\$(mktemp -d); cp -P $B/drop/runner/* \$T/; [ -z \"\$(find \$T ! -type d ! -type f)\" ]; [ \"\$(cat \$T/* | shasum -a 256 | cut -c1-64)\" = $h ] || { echo changed, nothing copied; exit 1; }; install -d -o root -g wheel -m 755 $TEAM_ROOT; install -o root -g wheel -m 755 \$T/* $TEAM_ROOT/; rm -rf \$T; echo copied'"
+else "$TEAM_ROOT/memory-start" | sed 's/^/  /'; fi
+
+say 9 "check"
+kill $HB 2>/dev/null || true; wait $HB 2>/dev/null || true
+"$S/check.sh" || true
+echo; echo "DONE ($((SECONDS-T0))s). Chat: http://127.0.0.1:$CHAT_PORT (password in $B/chat-host/secret/password)"
+[ -s "$B/gateway/api.key" ] || echo "Left for you: put your own Claude API key into $B/gateway/api.key (chmod 600). Then: system/team start"

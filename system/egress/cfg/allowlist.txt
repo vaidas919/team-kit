@@ -1,0 +1,9 @@
+api.anthropic.com:443
+repo.packagist.org:443
+packagist.org:443
+getcomposer.org:443
+registry.npmjs.org:443
+github.com:443
+codeload.github.com:443
+api.github.com:443
+objects.githubusercontent.com:443

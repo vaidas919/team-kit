@@ -1,0 +1,119 @@
+#!/bin/bash
+set -u; export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+[ "$(id -un)" = @TEAM_USER@ ] || { echo "   forge-reach: run as @TEAM_USER@"; exit 1; }
+export HOME=@TEAM_HOME@
+IMG=docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+LGWS="172.18.0.3 172.18.0.4 172.18.0.5 172.18.0.6 172.18.0.7 172.18.0.30"; VER=4
+TNET=try-model-net; TSUB=10.213.47.0/29; TFIP=10.213.47.2; TMIP=10.213.47.3
+AIP=172.18.0.12; EIP=172.19.0.12; GWS="172.18.0.3 172.18.0.4 172.18.0.5 172.18.0.6"
+DC=$(mktemp -d "${TMPDIR:-/tmp}/forge-reach.XXXXXX") || exit 1; trap 'rm -rf "$DC"' EXIT
+D(){ DOCKER_CONFIG="$DC" DOCKER_HOST=unix://$HOME/.colima/team-vm/docker.sock docker "$@"; }
+VMF(){ colima ssh -p team-vm -- sudo iptables "$@"; }
+allow(){ VMF -C DOCKER-USER "$@" 2>/dev/null || VMF -I DOCKER-USER 1 "$@" || { echo "   forge-reach: could not add a firewall allow in the VM"; exit 1; }; }
+GM=com.docker.network.bridge.gateway_mode_ipv4
+mknet(){
+  if D network inspect $TNET >/dev/null 2>&1; then
+    [ "$(D network inspect -f '{{.Internal}} {{range .IPAM.Config}}{{.Subnet}} {{end}}{{index .Labels "team"}} {{index .Options "'$GM'"}}' $TNET)" = "true $TSUB try-model-net isolated" ] || { echo "   forge-reach: a network named $TNET exists with other settings (needs internal, $TSUB, option $GM=isolated); not touched"; return 1; }
+  else
+    echo "   docker networks before:"; D network ls
+    NETS=$(D network inspect $(D network ls -q) -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null); [ -n "$NETS" ] || { echo "   forge-reach: could not list the Docker networks; $TNET not made"; return 1; }
+    echo "$NETS" | python3 -I -c 'import ipaddress,sys
+t=ipaddress.ip_network(sys.argv[1])
+for w in sys.stdin.read().split():
+    try:
+        if ipaddress.ip_network(w,strict=False).overlaps(t): print(w); sys.exit(1)
+    except ValueError: pass' $TSUB || { echo "   forge-reach: $TSUB clashes with an existing Docker network; $TNET not made"; return 1; }
+    D network create --internal --ipv6=false -o $GM=isolated --subnet $TSUB --label team=try-model-net $TNET >/dev/null || { echo "   forge-reach: could not make $TNET"; return 1; }
+  fi
+}
+allow_try(){
+  VMF -C DOCKER-USER -s $TMIP/32 -d $TFIP/32 -p tcp --dport 11434 -j ACCEPT 2>/dev/null || VMF -I DOCKER-USER 1 -s $TMIP/32 -d $TFIP/32 -p tcp --dport 11434 -j ACCEPT || { echo "   forge-reach: could not add the try-model firewall allow"; return 1; }
+  VMF -C DOCKER-USER -s $TFIP/32 -d $TMIP/32 -p tcp --sport 11434 -m conntrack --ctstate ESTABLISHED -j ACCEPT 2>/dev/null || VMF -I DOCKER-USER 1 -s $TFIP/32 -d $TMIP/32 -p tcp --sport 11434 -m conntrack --ctstate ESTABLISHED -j ACCEPT || { echo "   forge-reach: could not add the try-model firewall return allow"; return 1; }
+}
+echo "   .40 rules before:"; VMF -S DOCKER-USER | grep 172.18.0.40 || echo "   (none)"
+for r in "-s 172.18.0.40/32 -d $AIP/32 -p tcp --dport 11434 -j ACCEPT" "-s $AIP/32 -d 172.18.0.40/32 -p tcp --sport 11434 -m conntrack --ctstate ESTABLISHED -j ACCEPT"; do
+  while VMF -D DOCKER-USER $r 2>/dev/null; do :; done
+done
+echo "   .40 rules after:"; VMF -S DOCKER-USER | grep 172.18.0.40 || echo "   (none)"
+for ip in $GWS; do
+  allow -s $ip/32 -d $AIP/32 -p tcp --dport 3000 -j ACCEPT
+  allow -s $AIP/32 -d $ip/32 -p tcp --sport 3000 -m conntrack --ctstate ESTABLISHED -j ACCEPT
+done
+for ip in $LGWS; do
+  allow -s $ip/32 -d $AIP/32 -p tcp --dport 11434 -j ACCEPT
+  allow -s $AIP/32 -d $ip/32 -p tcp --sport 11434 -m conntrack --ctstate ESTABLISHED -j ACCEPT
+done
+allow -s $EIP/32 -d 192.168.5.2/32 -p tcp --dport @FORGE_PORT@ -j ACCEPT
+allow -s $EIP/32 -d 192.168.5.2/32 -p tcp --dport @WINDOW_PORT@ -j ACCEPT
+allow -s 192.168.5.2/32 -d $EIP/32 -p tcp --sport @WINDOW_PORT@ -m conntrack --ctstate ESTABLISHED -j ACCEPT
+allow -s 192.168.5.2/32 -d $EIP/32 -p tcp --sport @FORGE_PORT@ -m conntrack --ctstate ESTABLISHED -j ACCEPT
+if D inspect fwd-forge >/dev/null 2>&1; then
+  [ "$(D inspect -f '{{index .Config.Labels "team"}}' fwd-forge)" = forge ] || { echo "   forge-reach: a container named fwd-forge exists and is not ours; not touched"; exit 1; }
+  [ "$(D inspect -f '{{.State.Running}} {{index .Config.Labels "ver"}}' fwd-forge)" = "true $VER" ] && RUNNING=1
+  [ -n "${RUNNING:-}" ] || D rm -f fwd-forge >/dev/null 2>&1
+fi
+if [ -z "${RUNNING:-}" ]; then
+CODE=$(cat <<'PYEOF'
+import http.client, http.server, socket, threading
+OK = {"172.18.0.3", "172.18.0.4", "172.18.0.5", "172.18.0.6"}
+def pipe(a, b):
+    try:
+        while True:
+            d = a.recv(65536)
+            if not d: break
+            b.sendall(d)
+    except OSError: pass
+    finally:
+        for x in (a, b):
+            try: x.shutdown(socket.SHUT_RDWR)
+            except OSError: pass
+def handle(c, addr):
+    if addr[0] not in OK: c.close(); return
+    try: u = socket.create_connection(("192.168.5.2", @FORGE_PORT@), timeout=10); u.settimeout(None)
+    except OSError: c.close(); return
+    t = threading.Thread(target=pipe, args=(c, u), daemon=True)
+    try: t.start()
+    except RuntimeError: c.close(); u.close(); return
+    pipe(u, c); t.join(5); c.close(); u.close()
+NAMES = {"172.18.0.3": "reviewer", "172.18.0.4": "maker", "172.18.0.5": "builder", "172.18.0.6": "lead", "172.18.0.7": "architect", "172.18.0.30": "memory", "10.213.47.3": "try-model"}
+class Model(http.server.BaseHTTPRequestHandler):
+    timeout = 30
+    def log_message(self, *a): pass
+    def out(self, code, b):
+        self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def do_POST(self):
+        who = NAMES.get(self.client_address[0])
+        try: n = int(self.headers.get("Content-Length") or 0)
+        except ValueError: n = 0
+        if not who or self.path not in ("/api/generate", "/api/chat", "/api/embed") or not 0 < n <= 1 << 20: return self.out(403, b'{"error":"not allowed here"}')
+        if who == "memory" and self.path != "/api/embed": return self.out(403, b'{"error":"not allowed here"}')
+        try:
+            b = self.rfile.read(n); u = http.client.HTTPConnection("192.168.5.2", @WINDOW_PORT@, timeout=500)
+            u.request("POST", self.path, b, {"Content-Type": "application/json", "X-Team-Member": who}); r = u.getresponse(); a = r.read((1 << 22) + 1); u.close()
+        except (OSError, http.client.HTTPException): return self.out(502, b'{"error":"the local model on the Mac does not answer; it runs while the team runs"}')
+        self.out(r.status, a)
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True; request_queue_size = 64
+    def handle_error(self, *a): pass
+threading.Thread(target=Server(("0.0.0.0", 11434), Model).serve_forever, daemon=True).start()
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("0.0.0.0", 3000)); s.listen(64)
+while True:
+    c, addr = s.accept()
+    try: threading.Thread(target=handle, args=(c, addr), daemon=True).start()
+    except RuntimeError: c.close()
+PYEOF
+)
+D run -d --rm --name fwd-forge --label team=forge --label ver=$VER --network egress-out --ip "$EIP" --read-only --cap-drop ALL \
+  --security-opt no-new-privileges --user 1000:1000 --restart no --memory 256m --cpus 0.25 --pids-limit 256 \
+  --entrypoint python3 "$IMG" -I -c "$CODE" >/dev/null || { echo "   forge-reach: fwd-forge did not start"; exit 1; }
+D network connect --ip "$AIP" agents fwd-forge || { D stop fwd-forge >/dev/null 2>&1; echo "   forge-reach: could not put fwd-forge on agents at $AIP"; exit 1; }
+fi
+echo "   members reach Forgejo at http://$AIP:3000 and the local model at http://$AIP:11434 (fwd-forge, only from the team's own gateways and the team memory)"
+TRY=0
+if mknet; then
+  if D network inspect -f '{{range .Containers}}{{.Name}} {{end}}' $TNET | grep -qw fwd-forge || D network connect --ip "$TFIP" $TNET fwd-forge; then
+    if allow_try; then TRY=1; fi
+  else echo "   forge-reach: could not put fwd-forge on $TNET at $TFIP"; fi
+fi
+if [ $TRY = 1 ]; then echo "   try-model may reach the local model at http://$TFIP:11434 on $TNET (nothing else)"; exit 0; fi
+echo "   forge-reach WARNING: the try-model part is NOT in place (see above); Forgejo and the members' model access are fine. try-model runs will be refused until this is fixed."; exit 2

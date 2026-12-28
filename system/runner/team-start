@@ -1,0 +1,79 @@
+#!/bin/bash
+set -u; set -f; export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; umask 022
+[ "$(id -un)" = @TEAM_USER@ ] || { echo "Run this as @TEAM_USER@."; exit 1; }
+export HOME=@TEAM_HOME@
+HERE=@TEAM_ROOT@; T0=$(date +%s); N=5; FAIL=0
+MEMBERS=$(awk '!/^#/ && NF==3 && $1 ~ /^[a-z][a-z]+$/ && $3 ~ /^[a-z0-9-]+$/ {print $1}' "$HERE/members" | xargs)
+LAUNCHERS=$(awk '!/^#/ && NF==3 && $1 ~ /^[a-z][a-z]+$/ && $3 ~ /^[a-z0-9-]+$/ {print $3}' "$HERE/members" | xargs)
+[ -n "$MEMBERS" ] || { echo "STOP: no members in $HERE/members"; exit 1; }
+MRE=$(echo "$MEMBERS" | tr ' ' '|')
+p(){ printf '\n[%s/%s] %s (%ss)\n' "$1" "$N" "$2" "$(( $(date +%s)-T0 ))"; }
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/team-start.XXXXXX") || exit 1; chmod 755 "$TMP"
+D(){ DOCKER_CONFIG="$TMP/dc" DOCKER_HOST=unix://$HOME/.colima/team-vm/docker.sock docker "$@"; }
+mkdir -p "$TMP/dc"
+fail(){ echo "   CHECK FAIL: $*"; FAIL=1; }
+stop_members(){ for a in $MEMBERS; do for c in $(D ps -q --filter "name=^${a}-" 2>/dev/null) $(D ps -q --filter "label=agent=$a" 2>/dev/null); do
+  D stop -t 20 "$c" >/dev/null 2>&1 && echo "   stopped member container $c ($a)"; done; done; }
+WK=""
+finish(){ trap '' INT TERM
+  [ -n "$WK" ] && { kill -INT "$WK" 2>/dev/null; i=0; while kill -0 "$WK" 2>/dev/null && [ $i -lt 60 ]; do sleep 1; i=$((i+1)); done; }
+  stop_members; rm -rf "$TMP"
+  printf '\nDONE (%ss). Members stopped; the chat and the VM stay up (colima stop team-vm stops them).\n' "$(( $(date +%s)-T0 ))"; exit 0; }
+trap finish INT TERM
+
+p 1 "nothing of the team already runs on the Mac"
+pgrep -U @TEAM_USER@ -f '@TEAM_ROOT@/waker' >/dev/null && { echo "STOP: the team already runs"; rm -rf "$TMP"; exit 1; }
+echo "   ok"
+
+p 2 "start the team's VM team-vm"
+colima list 2>/dev/null | grep -Eq '^team-vm +Running' && echo "   already running" || colima start team-vm 2>&1 | tail -3
+colima list 2>/dev/null | grep -Eq '^team-vm +Running' || { echo "STOP: team-vm is not running"; rm -rf "$TMP"; exit 1; }
+
+p 3 "keep only the chat and the gateways running"
+ALLOWED=" chat api-gateway egress-proxy gw-builder gw-maker gw-reviewer gw-lead gw-architect memory memory-embed fwd-forge forgejo "
+for c in forgejo chat api-gateway egress-proxy; do
+  st=$(D inspect -f '{{.State.Running}}' "$c" 2>/dev/null) || { echo "   $c does not exist in the VM"; continue; }
+  [ "$st" = true ] && continue
+  D start "$c" >/dev/null && echo "   started $c" || fail "could not start $c"
+done
+out=$(D ps --format '{{.Names}}') || { echo "STOP: the VM's docker did not answer"; rm -rf "$TMP"; exit 1; }
+for c in $out; do case "$ALLOWED" in *" $c "*) echo "   running: $c";; *) echo "   not allowed, stopping (not removing): $c"; D stop -t 20 "$c" >/dev/null || fail "could not stop $c";; esac; done
+for c in $out; do case "$ALLOWED" in *" $c "*) ;; *) continue;; esac
+  i=$(D inspect -f '{{.HostConfig.NetworkMode}}|{{range $p,$b := .NetworkSettings.Ports}}{{range $b}}{{.HostIp}}:{{.HostPort}} {{end}}{{end}}' "$c") || { fail "could not inspect $c"; continue; }
+  case "$i" in host\|*) fail "$c uses the VM's host network";; esac; pub=$(echo "${i#*|}" | xargs)
+  if [ "$c" = chat ]; then [ "$pub" = "127.0.0.1:@CHAT_PORT@" ] || fail "chat published on '$pub', not only 127.0.0.1:@CHAT_PORT@"
+  elif [ "$c" = forgejo ]; then [ "$pub" = "127.0.0.1:@FORGE_PORT@" ] || fail "forgejo published on '$pub', not only 127.0.0.1:@FORGE_PORT@"
+  elif [ -n "$pub" ]; then fail "$c publishes ports ($pub)"; fi; done
+echo " $out " | tr '\n' ' ' | grep -q ' chat ' || fail "the chat container is not running"
+[ $FAIL = 0 ] || { echo "STOP: a check failed (above); nothing of the team started"; rm -rf "$TMP"; exit 1; }
+D restart -t 10 chat >/dev/null && echo "   chat restarted (clears its login lock; messages are kept)" || { echo "STOP: could not restart the chat"; rm -rf "$TMP"; exit 1; }
+for k in 1 2 3 4 5 6 7 8 9 10; do /usr/bin/nc -z -G 3 127.0.0.1 @CHAT_PORT@ 2>/dev/null && break; sleep 3; done
+/usr/bin/nc -z -G 3 127.0.0.1 @CHAT_PORT@ 2>/dev/null || { echo "STOP: nothing listens on 127.0.0.1:@CHAT_PORT@"; rm -rf "$TMP"; exit 1; }
+echo "   chat answers on http://127.0.0.1:@CHAT_PORT@"
+CHD=$HOME/TeamBox/chat-host
+for k in password viewer-password; do echo "   chat login file secret/$k: $(stat -f '%Sm, %z bytes' "$CHD/secret/$k" 2>/dev/null || echo missing)"; done
+echo "   chat app's login code (password, login, session, cookie, auth lines):"
+grep -rnE -i 'password|login|session|cookie|auth' "$CHD/app" --include='*.js' --include='*.mjs' --exclude-dir=node_modules 2>/dev/null | head -30 | awk '{c=$0; sub(/^[^:]*:[^:]*:/,"",c); sub(/[:=\047"`].*/,"(rest hidden)",c); split($0,f,":"); print "     " f[1] ":" f[2] ": " substr(c,1,80)}'
+"$HERE/memory-start" || echo "   team memory did not start (above); the team starts without it"
+"$HERE/forge-reach" || echo "   members cannot reach Forgejo (above); the team starts without it"
+echo "   chat log, last 200 lines (counts only): $(D logs --tail 200 chat 2>&1 | grep -c ' 401') with 401, $(D logs --tail 200 chat 2>&1 | grep -ci login) mentioning login"
+
+p 4 "launchers run members only in containers"
+: > "$TMP/pins"
+for L in $LAUNCHERS; do
+  f=$HOME/bin/$L
+  [ -f "$f" ] && [ ! -L "$f" ] || { echo "STOP: $f missing or a link"; rm -rf "$TMP"; exit 1; }
+  j="$TMP/$L.joined"
+  sed -e ':a' -e '/\\$/N; s/\\\n//; ta' "$f" > "$j" || { echo "STOP: could not read $L"; rm -rf "$TMP"; exit 1; }
+  bad=$(grep -nE '^[[:space:]]*(exec[[:space:]]+)?([^[:space:]]*/)?(claude|codex)([[:space:]]|$)|--remote-control' "$f" "$j")
+  [ -z "$bad" ] || { echo "$bad" | sed 's/^/     /'; echo "STOP: $L would run something on the Mac (lines above)"; rm -rf "$TMP"; exit 1; }
+  grep -qE 'docker[^#]*[[:space:]]run[[:space:]]' "$j" || { echo "STOP: $L has no docker run"; rm -rf "$TMP"; exit 1; }
+  h=$(shasum -a 256 "$f" | cut -c1-64); echo "$L $h" >> "$TMP/pins"; echo "   $L ok (${h:0:16}…)"
+done
+D ps --format '{{.Names}}' | grep -qE "^($MRE)-" && { echo "STOP: a member container is already running"; rm -rf "$TMP"; exit 1; }
+
+p 5 "team running: post in the team chat (http://127.0.0.1:@CHAT_PORT@) to $MEMBERS (lead = Lead, team lead); Ctrl-C here stops them"
+/usr/bin/env -i PATH=/usr/bin:/bin HOME="$HOME" LC_ALL=C /usr/bin/python3 -I -u "$HERE/waker.py" "$TMP/pins" < /dev/null &
+WK=$!
+wait "$WK"; WK=""
+finish

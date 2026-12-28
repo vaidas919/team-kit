@@ -8,11 +8,12 @@ models/
 history.sqlite
 snapshot.json
 cost.log
-data/
-members/
+/data/
+/members/
 seen.txt
-inbox/
-outbox/
+/inbox/
+/outbox/
 config/team
 config/self-training
 __pycache__/
+system/team.conf

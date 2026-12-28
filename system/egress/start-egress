@@ -1,0 +1,10 @@
+#!/bin/bash
+# The only way out of the members' network: a proxy that lets through the names in egress/cfg/allowlist.txt and nothing else.
+set -eu; export PATH=/opt/homebrew/bin:/usr/bin:/bin
+D=(docker --host "unix://$HOME/.colima/team-vm/docker.sock")
+"${D[@]}" inspect egress-proxy >/dev/null 2>&1 && { "${D[@]}" start egress-proxy >/dev/null; exit 0; }
+"${D[@]}" run -d --init --name egress-proxy --restart unless-stopped --network egress-out --ip 172.19.0.2 --user "$(id -u):$(id -g)" \
+  --cap-drop ALL --security-opt no-new-privileges=true --read-only --pids-limit 128 --memory 256m \
+  --mount "type=bind,source=$HOME/TeamBox/egress,target=/w" --env EGRESS_PORT=3129 --env EGRESS_BIND=172.18.0.10 \
+  --entrypoint /bin/sh local/team-member:v1 -c 'n=0; until grep -q AC12000A /proc/net/fib_trie 2>/dev/null || grep -q 172.18.0.10 /proc/net/fib_trie || [ $n -ge 30 ]; do n=$((n+1)); sleep 1; done; exec python3 -I /w/proxy.py /w/cfg' >/dev/null
+"${D[@]}" network connect --ip 172.18.0.10 agents egress-proxy

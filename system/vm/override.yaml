@@ -1,0 +1,8 @@
+# colima's own settings for every machine of this account: nothing of a virtual machine is reachable from the network, only from this Mac
+portForwards:
+  - guestPort: 53
+    proto: any
+    ignore: true
+  - guestIP: "0.0.0.0"
+    guestPortRange: [1, 65535]
+    hostIP: "127.0.0.1"

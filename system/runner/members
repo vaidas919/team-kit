@@ -1,0 +1,6 @@
+# the team, one member per line: name workspace launcher. The start program checks these launchers, the runner wakes these members.
+builder    @TEAM_HOME@/TeamBox/builder-work    start-builder
+maker     @TEAM_HOME@/TeamBox/maker-work      start-maker
+reviewer    @TEAM_HOME@/TeamBox/reviewer-work     start-reviewer
+lead @TEAM_HOME@/TeamBox/lead-work  start-lead
+architect  @TEAM_HOME@/TeamBox/architect-work   start-architect

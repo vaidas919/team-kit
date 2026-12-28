@@ -1,0 +1,40 @@
+cpu: @VM_CPUS@
+disk: @VM_DISK_GB@
+memory: @VM_MEMORY_GB@
+arch: aarch64
+runtime: docker
+hostname: colima-team-vm
+autoActivate: false
+network:
+  address: false
+  mode: shared
+  gatewayAddress: 192.168.5.2
+forwardAgent: false
+docker:
+  icc: false
+  ip: 127.0.0.1
+  no-new-privileges: true
+vmType: vz
+portForwarder: ssh
+mountType: virtiofs
+# Containers may not reach the Mac or the local network. The few openings are listed here and in runner/forge-reach.
+provision:
+  - mode: system
+    script: |
+      iptables -N DOCKER-USER 2>/dev/null || true
+      iptables -C DOCKER-USER -d 192.168.0.0/16 -j DROP 2>/dev/null || iptables -I DOCKER-USER -d 192.168.0.0/16 -j DROP
+      iptables -C DOCKER-USER -d 172.16.0.0/12 -j DROP 2>/dev/null || iptables -I DOCKER-USER -d 172.16.0.0/12 -j DROP
+      iptables -C DOCKER-USER -d 10.0.0.0/8 -j DROP 2>/dev/null || iptables -I DOCKER-USER -d 10.0.0.0/8 -j DROP
+      iptables -C DOCKER-USER -d 192.168.5.3 -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER -d 192.168.5.3 -j ACCEPT
+      iptables -C DOCKER-USER -d 192.168.5.2 -j DROP 2>/dev/null || iptables -I DOCKER-USER -d 192.168.5.2 -j DROP
+      iptables -C DOCKER-USER -d 192.168.5.2 -p tcp --dport @WINDOW_PORT@ -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER -d 192.168.5.2 -p tcp --dport @WINDOW_PORT@ -j ACCEPT
+      iptables -C DOCKER-USER -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+      iptables -C DOCKER-USER -s 172.18.0.0/16 -d 172.18.0.10 -p tcp --dport 3129 -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER -s 172.18.0.0/16 -d 172.18.0.10 -p tcp --dport 3129 -j ACCEPT
+      [ -f /swapfile ] || { fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile; }
+      swapon --show | grep -q /swapfile || swapon -p 1 /swapfile
+      sysctl -qw vm.swappiness=10
+      cp @TEAM_HOME@/TeamBox/profiles/agent-bwrap.apparmor /etc/apparmor.d/agent-bwrap && apparmor_parser -r /etc/apparmor.d/agent-bwrap
+sshConfig: true
+mounts:
+  - location: @TEAM_HOME@/TeamBox
+    writable: true
