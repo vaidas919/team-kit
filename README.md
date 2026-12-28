@@ -8,6 +8,8 @@ Put your Claude API key in your own environment only, never in this repo.
 
 Two ways to use it: the small kit below runs anywhere in minutes; [system/](system/README.md) rebuilds the complete setup on an empty Mac (virtual machine, locked containers, team chat, memory, code server, local model) with one script.
 
+Recommended with either: a second pair of eyes outside the team. Members approve each other's work, and two of them can miss the same thing. [system/overseer/](system/overseer/README.md) is a ready chat for that, with a prompt and a sandbox: it compares results with what you asked for, names faults and decides nothing. Its start command is made for the full setup; for the small kit use its [prompt](system/overseer/prompt.md) as a guide.
+
 ## Quick start (clone to first answer)
 Needs: Linux/macOS, python3, the `claude` command (Claude Code), and your own API key.
 

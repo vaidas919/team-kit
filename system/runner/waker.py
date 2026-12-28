@@ -144,7 +144,7 @@ def msgs():
     return out
 def ref(m): return f"{m.get('id')}:{m.get('ts')}"
 def irmsgs():
-    """CTO-chat messages: regular files in Owner's own folder IRIN, not writable by others, each read once."""
+    """overseer chat messages: regular files in Owner's own folder IRIN, not writable by others, each read once."""
     out = []; u = iruid()
     try:
         st = os.lstat(IRIN)
@@ -157,8 +157,8 @@ def irmsgs():
             S["irtimes"] = [x for x in S["irtimes"] if time.time() - x < IRWIN]
             if len(S["irtimes"]) >= IRFLOOD:
                 if not S["irflood"]:
-                    S["irflood"] = True; note(LEAD, f"the CTO chat sent more than {IRFLOOD} messages within {IRWIN // 60} minutes; the rest are held (not dropped) and delivered in order as the rate drops.")
-                    say("CTO-chat flood guard: files held")
+                    S["irflood"] = True; note(LEAD, f"the overseer chat sent more than {IRFLOOD} messages within {IRWIN // 60} minutes; the rest are held (not dropped) and delivered in order as the rate drops.")
+                    say("overseer chat flood guard: files held")
                 break
             try:
                 fs = os.stat(n, dir_fd=d, follow_symlinks=False)
@@ -168,7 +168,7 @@ def irmsgs():
             seen["ir:" + n] = None; S["irtimes"].append(time.time()); S["irflood"] = False
             if b is None:
                 keep()
-                undelivered(LEAD, f"CTO-chat file {n}", f"larger than {CAP // 1024} KB or unreadable", slurp(n, d)); continue
+                undelivered(LEAD, f"overseer chat file {n}", f"larger than {CAP // 1024} KB or unreadable", slurp(n, d)); continue
             out.append((n, b.decode("utf-8", "replace")))
     finally: os.close(d)
     return out
@@ -176,17 +176,17 @@ def handle_ir(n, text):
     first, _, body = text.partition("\n")
     mt = re.fullmatch(r"\s*to:\s*([A-Za-z]+)\s*", first)
     a = ALIAS.get(mt.group(1).lower(), mt.group(1).lower()) if mt else None
-    if a not in WS or not body.strip(): undelivered(LEAD, f"CTO-chat file {n}", "no valid 'to: <member>' first line, or empty", text.encode()); return
+    if a not in WS or not body.strip(): undelivered(LEAD, f"overseer chat file {n}", "no valid 'to: <member>' first line, or empty", text.encode()); return
 
     ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     door = a == "architect" and n.startswith("door-")
-    note(a, ("From Owner's remote chat:\n" if door else "CTO chat (not Owner) to " + a + ":\n") + body.strip())
+    note(a, ("From Owner's remote chat:\n" if door else "overseer chat (not Owner) to " + a + ":\n") + body.strip())
     S["loop"] = {}; S["loopnoted"] = []; S["heldho"] = {}; S["held"][a] = False; S["quiet"] = S["quiettold"] = ""; S["quietat"] = 0.0; S["quietwait"] = S["quietslow"] = 0; S["crash"] = {}; S["broken"] = []; newchain()
     deliver(a, {"id": "ir-" + n[:-3], "ts": ts, "text": body.strip()}, "door" if door else "cto")
-    if door: ownpause(body.strip(), [a])
+    if door and not body.lstrip().startswith("(Typed earlier"): ownpause(body.strip(), [a])   # an old message never ends a pause
     if "architect" in WS and a != "architect":
         S["intake"] = True
-        deliver("architect", {"id": "list-" + n[:-3], "ts": ts, "text": f"For the task list only (it went to {a}, who acts on it). The CTO chat wrote:\n{body.strip()}"}, "runner", wake=False)
+        deliver("architect", {"id": "list-" + n[:-3], "ts": ts, "text": f"For the task list only (it went to {a}, who acts on it). The overseer chat wrote:\n{body.strip()}"}, "runner", wake=False)
 def note(agent, text):
     text = text.replace("@", "")
     d = opendir(CH, "in-" + agent, make=True)
@@ -274,7 +274,7 @@ def handover(frm, a, m, src=None):
         line = (WAITRE.search(text).group(0) if WAITRE.search(text) else text.strip().split("\n")[0])[:160]
         if k not in S["loopnoted"]:
             S["loopnoted"].append(k)
-            undelivered(frm, f"a hand-over from {frm} to {a}", f"{k}: this hand-over repeats an earlier one and no file changed in /shared or the workspaces since, so it is held, not delivered. The repeated line: \"{line}\". It is delivered with the next hand-over of {k} that carries something new, or when a file changes and someone writes again, or Owner or the CTO chat writes", text.encode())
+            undelivered(frm, f"a hand-over from {frm} to {a}", f"{k}: this hand-over repeats an earlier one and no file changed in /shared or the workspaces since, so it is held, not delivered. The repeated line: \"{line}\". It is delivered with the next hand-over of {k} that carries something new, or when a file changes and someone writes again, or Owner or the overseer chat writes", text.encode())
         else: say(f"hand-over {frm} -> {a} held: repeats an earlier one of {k}, no file change")
         return
     S["loop"][k] = (seen + [h])[-HOKEEP:]
@@ -337,7 +337,7 @@ def age(m):
 def deliver(a, m, src, wake=True):
     stamp = re.sub(r"[^0-9A-Za-z]", "", str(m.get("ts") or ""))[:15] or str(int(time.time()))
     head = (f"<!-- Owner, in the team chat, {m.get('ts')} -->\n" if src == "owner" else
-            f"<!-- from the CTO chat (Owner's Claude chat, standing in for Architect), not Owner: it answers technical questions and steers the work; merges are the team's after another member's formal review; root changes, money and anything Owner keeps for themselves stay theirs. {m.get('ts')}. -->\n" if src == "cto" else
+            f"<!-- from the overseer chat (a chat outside the team that checks results for Owner), not Owner: it names faults and facts and decides nothing; the architect decides. {m.get('ts')}. -->\n" if src == "cto" else
             f"<!-- Owner, passed on by their remote chat, {m.get('ts')} -->\n" if src == "door" else
             f"<!-- your own NEXT: step from your last reply (not Owner). Carry on with it. {m.get('ts')} -->\n" if src == a else
             f"<!-- runner note (not Owner, not a team member), {m.get('ts')}. -->\n" if src == "runner" else
@@ -651,7 +651,7 @@ EMPTY = re.compile(r"(?i)^(?:"
     r"holding\b.{0,160}$|i(?:['’]m| am) (?:still |now )?(?:waiting|holding|not pushing|making no)\b.{0,200}$|i (?:wait|hold|push nothing|won['’]t|will not|owe nothing)\b.{0,160}$|i(?:['’]ll| will)? (?:ping|wake|tell) you\b.{0,160}$|"
     r"(?:when|once|after|until|as soon as)\b.{0,160}\bi(?:['’]ll| will)?\b.{0,160}$|i(?:['’]ll| will)\b.{0,160}\b(?:once|when|after|until|as soon as)\b.{0,160}$|"
     r"(?:my|maker['’]s|reviewer['’]s|builder['’]s|both) (?:\w+ )?(?:approvals?|reviews?)\b.{0,160}\b(?:stands?|already)\b.{0,120}$)")
-BINFO = re.compile(r"(?i)^(?:i (?:sent|send|ask|asked)\b.{0,220}$|both approvals\b.{0,220}$|the cto chat (?:runs|ran|will run|is running)\b.{0,220}$|the install (?:job )?(?:waits|goes out|is sent)\b.{0,220}$|the live checks wait\b.{0,120}$|owner (?:has been|was) asked\b.{0,160}$)")
+BINFO = re.compile(r"(?i)^(?:i (?:sent|send|ask|asked)\b.{0,220}$|both approvals\b.{0,220}$|the overseer chat (?:runs|ran|will run|is running)\b.{0,220}$|the install (?:job )?(?:waits|goes out|is sent)\b.{0,220}$|the live checks wait\b.{0,120}$|owner (?:has been|was) asked\b.{0,160}$)")
 NOTEMPTY = re.compile(r"(?i)[?`]|\bbut\b|\bjust\b|\bunless\b|\binstead\b|\bexcept\b|\bhowever\b|\bplease (?!(?:write|push) nothing|do not|don['’]t)|\byours\b|\b(?:for|on|need|needs|want|wants|until) you(?:r)?\b(?! (?:now|yet|then|until)\b|$)|\bfor (?:re-?)?(?:review|check)\b|\blifted\b|\bfree to\b|\bcan (?:start|go|begin)\b|"
     r"\byou (?:can|may|should|need|must|have|own|lead)\b|\b(?:is|are|was|were|got|not) (?:not )?(?:installed|merged|live|red|blank|broken|wrong|refused|approved|in the way)\b|\b(?:fail|refus|error|fault|bug|broke|stuck|block|cannot|can['’]t|correction)|"
     r"\b(?:and|then|now|so|also|;|,) (?:" + NMS + r",? )?(?:review|check|compare|approve|post|rerun|run|start|begin|resume|test|fix|build|merge|install|do|make|put|add|update|finish|remove|verify|rebase|look|try|give|prove|show|find|continue|answer|report|copy|close|change|correct|repeat|decide|split)\b")
@@ -793,7 +793,7 @@ def cool(a):
     return 20 if any(e.get("src") in ("owner", "door", "cto") for e in S["queue"][a]) else COOLTEAM
 def paced(a):
     """True if a has to wait: wakes that only the team itself causes (promises, hand-overs, broken-off and silent runs, architect included) form a
-    chain. Only Owner, the CTO chat or a finished task ends it, or an hour without a wake; a changed file or new wording does not."""
+    chain. Only Owner, the overseer chat or a finished task ends it, or an hour without a wake; a changed file or new wording does not."""
     if any(e.get("src") in ("owner", "door", "cto") and not e.get("at") for e in S["queue"][a]): S["chain"].pop(a, None); return False
     c = S["chain"].get(a)
     if not c or time.time() - c[1] > 4 * PACEMAX:
@@ -887,8 +887,8 @@ def quietcheck():
     if k > TALKFREE: S["quietat"] = time.time() + min(3600, QUIETSTEP * 2 ** min(k - TALKFREE, 10))
     to = LEAD if op and leadup() else "architect"
     if new and to != "architect" and not S["held"].get("architect"):
-        S["listrun"] = True; nudge("architect", "For the task list only: put what Owner or the CTO chat wrote (see your inbox) into TASKS.md. Hand out no work, the lead does that.")
-    said = LT.get(f, "").strip()[-1500:]; listed = "\n".join(op) or "(none listed; Owner or the CTO chat wrote to others, see your inbox)"
+        S["listrun"] = True; nudge("architect", "For the task list only: put what Owner or the overseer chat wrote (see your inbox) into TASKS.md. Hand out no work, the lead does that.")
+    said = LT.get(f, "").strip()[-1500:]; listed = "\n".join(op) or "(none listed; Owner or the overseer chat wrote to others, see your inbox)"
     if k > TALKFREE and S["quiettold"] != "yes" and op:
         S["quiettold"] = "yes"; note(to, f"{k} corrections brought no result. Still open: {OPEN.sub('', op[0].split('|')[0], 1).strip()}. {f or 'Nobody'} said last: {' '.join(said.split())[-300:]}")
     once(to)
@@ -1181,7 +1181,7 @@ try:
         for n, t in irmsgs():
             changed = True
             try: handle_ir(n, t)
-            except Exception as e: say(f"CTO-chat file {n} not handled: {e}")
+            except Exception as e: say(f"overseer chat file {n} not handled: {e}")
         for f in (answers, unhold, door):
             try: changed = f() or changed
             except Exception as e: oops(f.__name__, e)

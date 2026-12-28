@@ -31,7 +31,7 @@ echo '{"result":"hello from fake claude","total_cost_usd":0.6}'
 FAKE
 echo b > inbox/002.md; o=$(scripts/runner config/team 2>&1); echo "$o" | grep -q "hello from" || { echo "FAIL second: $o"; cat cost.log; exit 1; }
 echo c > inbox/003.md; o=$(scripts/runner config/team 2>&1); echo "$o" | grep -q "daily limit reached" || { echo "FAIL limit"; exit 1; }
-[ "$(wc -l < cost.log)" = 3 ]
+[ "$(wc -l < cost.log)" -eq 3 ] || { echo "FAIL cost log lines"; exit 1; }
 scripts/merge-gate examples/status.json | grep -q PASS
 echo "a decision about spending money" | scripts/decision-find examples/decisions.json | grep -q d2
 printf 'x\n' > "$t/clean.txt"; scripts/grep-gate "$t/clean.txt" >/dev/null

@@ -47,6 +47,9 @@ Members improve the chat and the memory themselves: two approvals in the code se
 
 It shows what changes, asks for a yes, keeps the old files, restarts the team, and puts the old files back by itself if the team does not come up. It needs the start programs in a folder that belongs to root (`TEAM_ROOT`). Its rules and its way back are tested against a stand-in code server; starting and stopping a real team with it is tried on the original machine only.
 
+## Recommended: an overseer outside the team
+Two members can approve the same mistake. For the first weeks keep one chat outside the team that compares results with your own words and names faults; it decides nothing. [overseer/](overseer/README.md) has its prompt, its sandbox and its start command, `overseer/start-overseer`. What you type there for the team is passed on word for word, as if you had typed it in the team chat.
+
 ## Names
 The programs only know roles: architect, lead, reviewer, builder, maker. What you call them is a label in one file, `names` (made from [names.example](names.example)): Bernard the CTO, Ademar the team lead, Chris the designer, Amber the developer. The chat shows the names, and `@Bernard` or `@architect` reach the same member. Change the file and run `install.sh` again.
 
@@ -59,6 +62,7 @@ The programs only know roles: architect, lead, reviewer, builder, maker. What yo
 ## What is in the folders
 `vm/` virtual machine and firewall, `images/` the member image, `profiles/` container restrictions, `gateway/` key holder and spending limits, `egress/` way out,
 `chat/` the team chat, `memory/` search, `models/` one page of text per member that turns the public local model into that member's adviser, `decisions/` what the owner decided and how it is put in front of a member, `forge/` code server, `members/` role rules and starters,
+`overseer/` the chat outside the team,
 `runner/` what wakes members, keeps the memory fed, updates itself (`team-update`) and does the few jobs on the Mac (the "door"), `checks/` a safety check before every start.
 
 Moving an existing team: see [MOVING.md](docs/MOVING.md). What is not included and why: [TERMS.md](docs/TERMS.md).

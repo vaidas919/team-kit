@@ -7,7 +7,7 @@ def emb(x, k): return post("/api/embed", {"model": "nomic-embed-text", "input": 
 def cos(a, b): return sum(x*y for x, y in zip(a, b)) / math.sqrt(sum(x*x for x in a) * sum(y*y for y in b))
 def load(): return [c for c in json.load(open(HERE + "/decisions.json")) if c["state"] == "in force"]
 def parts(t):
-    t = re.sub(r"[*`#>|]", " ", t); t = re.sub(r"^\s*(?:@\w+[ ,]*)+:?", " ", t); t = re.sub(r"(?<=[.!?\n])\s*(?:@(?!cto)\w+[ ,]*)+:", " ", t); t = re.sub(r"@cto\b", "the CTO chat", t); t = re.sub(r"@lead\b", "Lead", t); t = re.sub(r"\b[0-9a-f]{7,}\b|\S*/\S*/\S*", " ", t)
+    t = re.sub(r"[*`#>|]", " ", t); t = re.sub(r"^\s*(?:@\w+[ ,]*)+:?", " ", t); t = re.sub(r"(?<=[.!?\n])\s*(?:@(?!cto)\w+[ ,]*)+:", " ", t); t = re.sub(r"@cto\b", "the overseer chat", t); t = re.sub(r"@lead\b", "Lead", t); t = re.sub(r"\b[0-9a-f]{7,}\b|\S*/\S*/\S*", " ", t)
     s = [x.strip() for x in re.split(r"(?<=[.!?:;])\s+|\n+|,\s+(?=(?:and|but|also|so|then)\b)", t) if len(x.strip()) > 14]; return s[:24] or [t[:300]]
 _D = {}
 def stems(t): return [w[:6] for w in re.findall(r"[a-z]{3,}", t.lower())]
