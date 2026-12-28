@@ -47,6 +47,7 @@
     }
     toJSON() { return { version: 1, roles: this.roles.map((r) => ({ ...r })) }; }
     get(id) { return this.byId.get(id) || null; }
+    idOf(word) { const w = String(word).toLowerCase(); if (this.byId.has(w)) return w; const r = this.roles.find((x) => x.name.toLowerCase() === w); return r ? r.id : w; }
     has(id) { return this.byId.has(id); }
     participants() { return this.roles.filter((r) => r.isParticipant).map((r) => r.id); }
     usageIds() { return this.roles.filter((r) => r.active && r.usage).map((r) => r.id); }

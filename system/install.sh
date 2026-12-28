@@ -6,6 +6,7 @@ S=$(cd "$(dirname "$0")" && pwd); cd "$S"; T0=$SECONDS; N=9
 say(){ printf '\n[%s/%s] %s (%ss)\n' "$1" "$N" "$2" "$((SECONDS-T0))"; }
 die(){ echo "STOP: $*" >&2; exit 1; }
 CONF=${TEAM_CONF:-$S/team.conf}; [ -f "$CONF" ] || cp "$S/team.conf.example" "$CONF"; . "$CONF"
+NAMES=$S/names; [ -f "$NAMES" ] || cp "$S/names.example" "$NAMES"; ./apply-names "$NAMES" >/dev/null || exit 1
 . "$S/images/pins"; MEMBERS="architect lead builder maker reviewer"; B=$TEAM_HOME/TeamBox; U=$(id -un)
 ( while sleep 15; do printf '  ... still working (%ss)\n' "$((SECONDS-T0))"; done ) & HB=$!; trap 'kill $HB 2>/dev/null || true' EXIT
 
@@ -29,7 +30,7 @@ render(){ # file -> stdout, settings filled in
       -e "s#@VM_CPUS@#$VM_CPUS#g" -e "s#@VM_MEMORY_GB@#$VM_MEMORY_GB#g" -e "s#@VM_DISK_GB@#$VM_DISK_GB#g" -e "s#@CIMG@#$CIMG#g" -e "s#@FIMG@#$FIMG#g" -e "s#@MEMBERS@#$MEMBERS#g" -e "s#@MEMBERS_COMMA@#${MEMBERS// /,}#g" "$1"; }
 put(){ mkdir -p "$(dirname "$2")"; render "$1" > "$2.new"; chmod "${3:-644}" "$2.new"; mv -f "$2.new" "$2"; }
 tree(){ (cd "$1"; find . -type f) | while read -r f; do put "$1/$f" "$2/$f" "${3:-644}"; done; }
-mkdir -p "$B"/{shared/knowledge,shared/rules,chat-host/{data,secret},memory/{models,prog,record/src,idx/tmp,feed-state,logs},gateway/state,egress,team-tools,drop} "$TEAM_HOME/bin" "$DROP_DIR"/{undelivered,team-chat-mirror}
+mkdir -p "$B"/{shared/knowledge,shared/rules,shared/mac-jobs,chat-host/{data,secret},memory/{models,prog,record/src,idx/tmp,feed-state,logs},gateway/state,egress,team-tools,drop} "$TEAM_HOME/bin" "$DROP_DIR"/{undelivered,team-chat-mirror}
 if [ "$OWNER_USER" = "$U" ]; then mkdir -p "$DROP_DIR/to-team"; elif [ ! -d "$DROP_DIR/to-team" ]; then echo "   messages from the account $OWNER_USER need their own folder. An administrator runs: sudo install -d -o $OWNER_USER -m 755 $DROP_DIR/to-team"; fi
 chmod 700 "$B" "$B/memory" "$B/gateway" "$B/chat-host/secret"
 tree profiles "$B/profiles"; tree egress "$B/egress"
@@ -38,6 +39,7 @@ if [ ! -f "$B/chat-host/app/server.js" ] || [ "${UPDATE:-}" = yes ]; then
   [ ! -d "$B/chat-host/app" ] || chmod -R u+w "$B/chat-host/app"; tree chat "$B/chat-host/app"; rm -f "$B/chat-host/app/start-chat"; fi
 if [ ! -f "$B/memory/prog/memory.py" ] || [ "${UPDATE:-}" = yes ]; then put memory/memory.py "$B/memory/prog/memory.py"; fi
 put chat/start-chat "$B/chat-host/start-chat"
+chmod u+w "$B/chat-host/app" "$B/chat-host/app/team-roster.json"; ./apply-names "$NAMES" "$B/chat-host/app/team-roster.json"   # names are only a label over the roles
 mkdir -p "$B/shared/programs-running"/{chat/public,memory}
 cp -f "$B/memory/prog/memory.py" "$B/shared/programs-running/memory/"; for f in local-first.js server.js public/app.js public/index.html public/style.css; do cp -f "$B/chat-host/app/$f" "$B/shared/programs-running/chat/$f"; done
 put gateway/gateway.py "$B/gateway/gateway.py"; tree gateway/launch.d "$B/gateway/launch.d"
@@ -47,7 +49,7 @@ put gateway/report "$TEAM_HOME/bin/gw-report" 755; put checks/agent-oversight.sh
 [ -f "$B/memory/record/sources.tsv" ] || : > "$B/memory/record/sources.tsv"
 for m in $MEMBERS; do
   mkdir -p "$B/$m-home/.claude" "$B/$m-work"/{inbox/done,outbox/chat,notes} "$B/chat-host/in-$m" "$B/team-tools/$m"
-  { render members/rules-common.md; render members/rules-$m.md; } > "$B/$m-work/CLAUDE.md"; put members/settings.json "$B/$m-home/.claude/settings.json"
+  { render members/rules-common.md; render members/rules-$m.md; ./apply-names "$NAMES"; } > "$B/$m-work/CLAUDE.md"; put members/settings.json "$B/$m-home/.claude/settings.json"
   put members/start-$m "$TEAM_HOME/bin/start-$m" 700; put members/merge "$B/team-tools/$m/merge" 755; echo "$m" > "$B/team-tools/$m/name"; [ -f "$B/team-tools/$m/repos.json" ] || echo '[]' > "$B/team-tools/$m/repos.json"
   [ $m = architect ] || { put members/review "$B/$m-home/review" 755; echo "$m" > "$B/$m-home/.review-as"; }
   [ -f "$B/$m-work/handoff.md" ] || echo "First run: nothing done yet." > "$B/$m-work/handoff.md"
@@ -56,7 +58,7 @@ done
 mkdir -p "$B/architect-work"/{decisions,outbox/mac}; [ -f "$B/architect-work/START.md" ] || echo "Nothing open." > "$B/architect-work/START.md"
 for f in attach.py store.py brief-member.py; do put decisions/$f "$B/architect-work/decisions/$f" 755; done
 [ -f "$B/architect-work/decisions/decisions.json" ] || put decisions/decisions.json "$B/architect-work/decisions/decisions.json" 600
-R=$(mktemp -d); tree runner "$R"; chmod 755 "$R"/{forge-reach,memory-feed,memory-start,team-ctl,team-start}
+R=$(mktemp -d); tree runner "$R"; cp "$NAMES" "$R/names"; chmod 644 "$R/names"; chmod 755 "$R"/{forge-reach,memory-feed,memory-start,team-ctl,team-start,team-update}
 if cmp -s <(cd "$R" && cat *) <(cd "$TEAM_ROOT" 2>/dev/null && cat $(ls "$R")); then :
 elif [[ $TEAM_ROOT == "$TEAM_HOME"/* ]]; then mkdir -p "$TEAM_ROOT"; cp -p "$R"/* "$TEAM_ROOT/"
 else rm -rf "$B/drop/runner"; mkdir -p "$B/drop/runner"; cp -p "$R"/* "$B/drop/runner/"; NEEDROOT=1; fi; rm -rf "$R"

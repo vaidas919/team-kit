@@ -286,3 +286,6 @@ li.fold { list-style: none; margin: .3rem 0; }
 footer { flex-wrap: wrap; }
 textarea { flex: 1 1 12rem; min-width: 0; }
 #status { min-width: 0; }
+#local-use { margin: .3rem 0; }
+#local-use h3 { font-size: .85rem; margin: .2rem 0; }
+#local-use ul { list-style: none; padding: 0; margin: 0; }

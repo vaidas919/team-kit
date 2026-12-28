@@ -1,0 +1,18 @@
+#!/usr/bin/python3 -I
+"""apply-names NAMES ROSTER.json: puts the names from the names file over the roles in the chat's roster. With one argument: prints them as one sentence for the rules."""
+import json, os, re, sys
+IDS = ("architect", "lead", "reviewer", "builder", "maker"); got = {}
+for l in open(sys.argv[1], encoding="utf-8"):
+    f = l.split("#")[0].split(None, 2)
+    if not f: continue
+    if len(f) < 2 or f[0] not in IDS or f[0] in got or not re.fullmatch(r"[A-Za-z]{2,20}", f[1]): sys.exit(f"names: bad line: {l.strip()[:80]}")
+    if f[1].lower() in IDS + ("owner", "all", "everyone", "runner") or f[1].lower() in {x[0].lower() for x in got.values()}: sys.exit(f"names: {f[1]} is already used")
+    got[f[0]] = (f[1], f[2].strip()[:40] if len(f) > 2 else f[0])
+if len(sys.argv) == 2:
+    if got: print("\n## Names\nThe owner calls the members by name: " + ", ".join(f"{n} is the {r} ({t})" for r, (n, t) in got.items()) + ". In files, commands and @ lines for the runner use the role.")
+    sys.exit()
+p = sys.argv[2]; j = json.load(open(p, encoding="utf-8"))
+for r in j["roles"]:
+    if r["id"] in got: r["name"], r["title"] = got[r["id"]]
+with open(p + ".new", "w", encoding="utf-8") as h: json.dump(j, h, indent=2); h.write("\n")
+os.replace(p + ".new", p)

@@ -9,7 +9,11 @@ for _l in open("@TEAM_ROOT@/members"):
         raise SystemExit("runner: bad line in @TEAM_ROOT@/members: " + _l.strip()[:80])
     WS[_f[0]] = _f[1]; LAUNCH[_f[0]] = _f[2]
 if not WS: raise SystemExit("runner: no members in @TEAM_ROOT@/members")
-ALIAS = {}
+ALIAS = {}   # name -> role, from the names file; nothing else in here knows a name
+with contextlib.suppress(OSError):
+    for _l in open("@TEAM_ROOT@/names"):
+        _f = _l.split("#")[0].split()
+        if len(_f) > 1 and _f[0] in WS and re.fullmatch(r"[A-Za-z]{2,20}", _f[1]) and _f[1].lower() not in WS: ALIAS[_f[1].lower()] = _f[0]
 LEAD = "lead"
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"); KEY = re.compile(r"[A-Za-z0-9+_-]{24,}")
 ENV = {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": HOME, "LC_ALL": "en_US.UTF-8"}
@@ -538,6 +542,16 @@ def use(who, what):
             fd = os.open(t, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
             with os.fdopen(fd, "w") as f: json.dump(d, f)
             os.replace(t, USEF)
+            try:
+                dd = opendir(CH, "data")
+                if dd is not None:
+                    try:
+                        with contextlib.suppress(OSError): os.unlink(".local-model-use.new", dir_fd=dd)
+                        fd = os.open(".local-model-use.new", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=dd)
+                        with os.fdopen(fd, "w") as f: json.dump(d, f); f.flush(); os.fchmod(f.fileno(), 0o644)
+                        os.replace(".local-model-use.new", "local-model-use.json", src_dir_fd=dd, dst_dir_fd=dd)
+                    finally: os.close(dd)
+            except Exception: pass
     except Exception: pass
 def lcall(who, model, n, m, waited, took):
     use(who, "answers" if model == JM else "lookups")
@@ -1071,6 +1085,10 @@ def doordone(why=""):
     say(f"door: {n}: {(out.splitlines() or [str()])[0][:120]}"); return True
 def doorgo(n, b):
     global doorrun
+    try:
+        r = json.loads(b)
+        if isinstance(r, dict) and r.get("job") in ("live", "back"): r["asker"] = "architect"; b = json.dumps(r).encode()
+    except (ValueError, UnicodeDecodeError): pass
     os.makedirs(DOORD, mode=0o700, exist_ok=True)
     with contextlib.suppress(OSError): os.unlink(DOORD + "/res.json")
     with open(DOORD + "/req.json", "wb") as f: f.write(b)

@@ -84,6 +84,12 @@ def noinstall(same): return ["nothing to install: " + t + " is identical to runn
 def scripts_req(touched, gone):
     """a request that holds only scripts for the door (scripts/backup/backup-*.sh, scripts/try-model/FILE): [(kind, file, path)], else None"""
     out = []
+    if touched and all(t.startswith("programs/mac/") for t in touched):
+        for t in touched:
+            m = re.fullmatch(r"programs/mac/([A-Za-z0-9][A-Za-z0-9._-]{0,63})", t)
+            if not m: return None
+            out.append(("mac", m.group(1), t))
+        return sorted(out) if not gone else None
     for t in touched:
         m = re.fullmatch(r"scripts/(backup|try-model)/([A-Za-z0-9][A-Za-z0-9._-]{0,63})", t)
         if not m or (m.group(1) == "backup" and not (m.group(2).startswith("backup-") and m.group(2).endswith(".sh"))): return None
@@ -93,7 +99,9 @@ def script_lines(head, sc):
     """the door's line: run KIND FILE sha256 X (kind = backup or try-model; the door refuses a line with the other kind)"""
     got = {t: call(f"{REPO}/raw/{t}?ref={head}", plain=True) for k, f, t in sc}
     if any(b is None for b in got.values()): stop("a script of this request is not in its newest version (deleted?)")
-    return got, [f"run {k} {f} sha256 {sha(got[t])}" for k, f, t in sc]
+    for k, f, t in sc:
+        if k == "mac" and call(f"{REPO}/contents/{t}?ref={head}").get("type") != "file": stop(f"{t} is not a plain file (a link or a folder): refused")
+    return got, [f"mac {f} sha256 {sha(got[t])}" if k == "mac" else f"run {k} {f} sha256 {sha(got[t])}" for k, f, t in sc]
 def script_main(n, p, head, sc, do):
     got, need = script_lines(head, sc); op = p["user"]["login"]
     if p.get("state") != "open" and not p.get("merged"): stop("this request was closed without merging")
@@ -124,11 +132,12 @@ def script_main(n, p, head, sc, do):
     for u in sorted(MEMBERS - {op}):
         v = last.get(u)
         if not v or v["state"] != "APPROVED": continue
-        why = "was for an older version" if v.get("commit_id") != head or v.get("stale") or v.get("dismissed") else "has not the door's line(s)" if any(l not in [x.strip(" \r") for x in str(v.get("body", "")).split("\n")] for l in need) else ""
+        why = "was for an older version" if v.get("commit_id") != head or v.get("stale") or v.get("dismissed") else "has not the required line(s)" if any(l not in [x.strip(" \r") for x in str(v.get("body", "")).split("\n")] for l in need) else ""
         (bad.append(f"{u}'s approval {why}") if why else ok.append(u))
-    print(f"request {n}, version {head[:10]}, by {op}. Scripts for the door: " + "; ".join(need))
+    print(f"request {n}, version {head[:10]}, by {op}. {'Mac files' if sc[0][0] == 'mac' else 'Scripts for the door'}: " + "; ".join(need))
     print("approved for this version: " + (", ".join(ok) or "nobody")); [print("  not counted: " + b) for b in bad]
     if no: print(f"NOT READY: {', '.join(no)} asked for changes. The author repairs it; then @{no[0]} looks again.")
+    elif len(ok) >= 2 and sc[0][0] == "mac": print("READY (Mac files, nothing to install here). Write this line in your reply, as plain text on a line of its own: @architect request " + str(n) + " is ready, the approved lines are the `mac FILE sha256 HASH` lines above.")
     elif len(ok) >= 2: print("READY for the door (nothing to install; the door reads these two approvals itself). Use the pull request number " + str(n) + " and the checksum in the line above in the job request.")
     else:
         free = [u for u in ("builder", "maker", "reviewer", "lead") if u != op and u not in ok]

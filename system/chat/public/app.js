@@ -144,6 +144,23 @@ function renderLimits(u) {
   b.title = `Max plan usage, reading at ${l.at || '?'}`;
   b.hidden = false;
 }
+
+function renderLocalUse(l) {
+  const box = $('local-use'); if (!box) return;
+  const ids = roster.usageIds();
+  const m = isObj(l) && isObj(l.members) ? l.members : null;
+  if (!m) { box.hidden = true; return; }
+  const t = $('local-use-title');
+  if (t) t.textContent = /^\d{4}-\d{2}-\d{2}$/.test(l.day) ? `Local model, ${l.day}` : 'Local model';
+  const list = $('local-use-rows');
+  list.replaceChildren();
+  for (const name of ids) {
+    const x = isObj(m[name]) ? m[name] : null;
+    if (!x) continue;
+    list.append(el('li', 'local-use-row', `${name}: ${count(x.runs)} runs, ${count(x.answers)} answers, ${count(x.lookups)} lookups`));
+  }
+  box.hidden = !list.children.length;
+}
 function renderUsage(u) {
   lastUsage = u === undefined ? null : u;
   const key = JSON.stringify([lastUsage, agentStatus]);
@@ -172,6 +189,7 @@ function renderUsage(u) {
     if (busy) li.title = `${name} is working now`;
     list.append(li);
   }
+  renderLocalUse(u.local_use);
   $('usage-meta').textContent = `API-equivalent $, not a bill · updated ${clock(u.updated)}` +
     (typeof u.note === 'string' && u.note.trim() ? ` · ${u.note.trim().slice(0, 200)}` : '');
   box.hidden = false;
@@ -293,7 +311,8 @@ function timeOf(m) { return new Date(m.ts).toLocaleString(); }
 
 function mentioned(text) {
   const m = /^\s*@([A-Za-z0-9_-]+)/.exec(text);
-  return m && agents.includes(m[1].toLowerCase()) ? m[1].toLowerCase() : null;
+  const a = m && roster.idOf(m[1]);
+  return a && agents.includes(a) ? a : null;
 }
 
 function teamRecipients(text, agents) {
@@ -303,7 +322,7 @@ function teamRecipients(text, agents) {
   const re = /(^|[^A-Za-z0-9_.@-])@([A-Za-z][A-Za-z0-9-]*)(?![A-Za-z0-9_-])/g;
   let m;
   while ((m = re.exec(s))) {
-    const n = m[2].toLowerCase();
+    const n = roster.idOf(m[2]);
     if (n === 'all') return agents.slice();
     if (agents.includes(n)) named.add(n);
   }

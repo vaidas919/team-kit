@@ -40,6 +40,16 @@ Then:
 Open the chat on http://127.0.0.1:7800. Its password is in `~/TeamBox/chat-host/secret/password`; the code server logins are in `~/.team-keys/`. All of them are made fresh on your machine.
 Running `install.sh` again repairs what is missing and keeps your data.
 
+## Changing the team's own programs
+Members improve the chat and the memory themselves: two approvals in the code server, then the door installs them. The programs that start and guard the team belong to root. For those, a request with the new files under `programs/mac/` and two approvals is enough, then an administrator runs
+
+    sudo /Library/Team/team-update NUMBER     # and to take the last one back: ... team-update back
+
+It shows what changes, asks for a yes, keeps the old files, restarts the team, and puts the old files back by itself if the team does not come up. It needs the start programs in a folder that belongs to root (`TEAM_ROOT`). Its rules and its way back are tested against a stand-in code server; starting and stopping a real team with it is tried on the original machine only.
+
+## Names
+The programs only know roles: architect, lead, reviewer, builder, maker. What you call them is a label in one file, `names` (made from [names.example](names.example)): Bernard the CTO, Ademar the team lead, Chris the designer, Amber the developer. The chat shows the names, and `@Bernard` or `@architect` reach the same member. Change the file and run `install.sh` again.
+
 ## Limits you can set
 - `gateway/guard.json`: spend per day in US dollars (`usd_per_day`), largest message for each member.
 - `gateway/caps.json`: calls per hour for each member.
@@ -49,6 +59,6 @@ Running `install.sh` again repairs what is missing and keeps your data.
 ## What is in the folders
 `vm/` virtual machine and firewall, `images/` the member image, `profiles/` container restrictions, `gateway/` key holder and spending limits, `egress/` way out,
 `chat/` the team chat, `memory/` search, `models/` one page of text per member that turns the public local model into that member's adviser, `decisions/` what the owner decided and how it is put in front of a member, `forge/` code server, `members/` role rules and starters,
-`runner/` what wakes members, keeps the memory fed and does the few jobs on the Mac (the "door"), `checks/` a safety check before every start.
+`runner/` what wakes members, keeps the memory fed, updates itself (`team-update`) and does the few jobs on the Mac (the "door"), `checks/` a safety check before every start.
 
 Moving an existing team: see [MOVING.md](docs/MOVING.md). What is not included and why: [TERMS.md](docs/TERMS.md).

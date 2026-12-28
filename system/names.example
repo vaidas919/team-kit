@@ -1,0 +1,7 @@
+# What you call the members. Only a label: the programs know the roles, and a name here is shown in the chat and understood after an @.
+# role       name      what they are
+architect    Bernard   CTO
+lead         Ademar    team lead
+reviewer     Chris     designer
+builder      Amber     developer
+# maker has no suggested name; add a line to give one. Change a name, run install.sh again, and the whole team follows.

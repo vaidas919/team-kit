@@ -17,3 +17,4 @@ config/team
 config/self-training
 __pycache__/
 system/team.conf
+system/names

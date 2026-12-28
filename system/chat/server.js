@@ -165,7 +165,7 @@ function teamRecipients(text, agents) {
   const re = /(^|[^A-Za-z0-9_.@-])@([A-Za-z][A-Za-z0-9-]*)(?![A-Za-z0-9_-])/g;
   let m;
   while ((m = re.exec(s))) {
-    const n = m[2].toLowerCase();
+    const n = currentRoster().idOf(m[2]);
     if (n === 'all') return agents.slice();
     if (agents.includes(n)) named.add(n);
   }
@@ -402,6 +402,27 @@ function nowList() {
 
 const STATES = ['idle', 'working', 'paused', 'unknown'];
 const STATUS_STALE_S = 180;
+const LOCAL_USE_FILE = process.env.LOCAL_USE_FILE || path.join(DATA_DIR, 'local-model-use.json');
+function localUse() {
+  try {
+    const r = readRunnerFile(LOCAL_USE_FILE, 'local-model counts');
+    if (!r.d) return null;
+    const days = Object.keys(r.d).filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k)).sort();
+    const day = days[days.length - 1];
+    if (!day || !r.d[day] || typeof r.d[day] !== 'object' || Array.isArray(r.d[day])) return null;
+    const members = {};
+    for (const who of AGENTS) {
+      const x = Object.prototype.hasOwnProperty.call(r.d[day], who) ? r.d[day][who] : null;
+      const o = {};
+      for (const k of ['runs', 'answers', 'lookups']) {
+        const v = x && typeof x === 'object' && !Array.isArray(x) ? x[k] : 0;
+        o[k] = Number.isInteger(v) && v >= 0 && v <= 99999 ? v : 0;
+      }
+      members[who] = o;
+    }
+    return { day, members };
+  } catch { return null; }
+}
 function readRunnerFile(file, what) {
   let raw;
   try {
@@ -1631,6 +1652,8 @@ async function handle(req, res) {
     writeSnapshot('page');
 
     if (r.d && p === '/api/usage') { const l = readRunnerFile(path.join(DATA_DIR, 'limits.json'), 'limits'); r.d.limits = l.d || null; }
+
+    if (r.d && p === '/api/usage') r.d.local_use = localUse();
     return r.d ? send(res, 200, r.d) : send(res, r.status, { error: r.error });
   }
 
