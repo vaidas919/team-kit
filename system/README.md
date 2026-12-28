@@ -48,7 +48,7 @@ Running `install.sh` again repairs what is missing and keeps your data.
 
 ## What is in the folders
 `vm/` virtual machine and firewall, `images/` the member image, `profiles/` container restrictions, `gateway/` key holder and spending limits, `egress/` way out,
-`chat/` the team chat, `memory/` search, `decisions/` what the owner decided and how it is put in front of a member, `forge/` code server, `members/` role rules and starters,
+`chat/` the team chat, `memory/` search, `models/` one page of text per member that turns the public local model into that member's adviser, `decisions/` what the owner decided and how it is put in front of a member, `forge/` code server, `members/` role rules and starters,
 `runner/` what wakes members, keeps the memory fed and does the few jobs on the Mac (the "door"), `checks/` a safety check before every start.
 
 Moving an existing team: see [MOVING.md](docs/MOVING.md). What is not included and why: [TERMS.md](docs/TERMS.md).

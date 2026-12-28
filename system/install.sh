@@ -80,6 +80,7 @@ D network inspect mem-int >/dev/null 2>&1 || D network create --internal --subne
 say 6 "local model"
 if ! curl -s -m 3 "http://127.0.0.1:$MODEL_PORT/api/version" >/dev/null; then OLLAMA_HOST=127.0.0.1:$MODEL_PORT ollama serve >/dev/null 2>&1 & OP=$!; for _ in $(seq 30); do curl -s -m 2 "http://127.0.0.1:$MODEL_PORT/api/version" >/dev/null && break; sleep 1; done; fi
 for m in qwen2.5:7b-instruct nomic-embed-text; do OLLAMA_HOST=127.0.0.1:$MODEL_PORT ollama show $m >/dev/null 2>&1 || OLLAMA_HOST=127.0.0.1:$MODEL_PORT ollama pull $m 2>&1 | tail -1; done
+models/make-models "$MODEL_PORT"
 if [ ! -s "$B/memory/models/nomic-embed-text.gguf" ]; then
   g=$(OLLAMA_HOST=127.0.0.1:$MODEL_PORT ollama show nomic-embed-text --modelfile | awk '/^FROM \//{print $2; exit}'); [ -f "$g" ] || die "the file of nomic-embed-text was not found"
   cp "$g" "$B/memory/models/nomic-embed-text.gguf"; fi

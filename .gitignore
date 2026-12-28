@@ -4,7 +4,7 @@ dataset/
 *.manifest.txt
 *.gguf
 *.safetensors
-models/
+/models/
 history.sqlite
 snapshot.json
 cost.log
