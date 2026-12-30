@@ -34,8 +34,10 @@ def check(n, me):
 def main(a):
     global REPO, BASES
     repo = "team-handbook"
-    if a and a[0] in SITES | {repo}:
-        if a[0] != repo: repo = a[0]; REPO = "/repos/Owner/" + repo; BASES = {"main", "development"}
+    # repos.json (local data, per team) lists the other repositories as "owner/name"; a bare "name" means owner "Owner"
+    full = {(x if "/" in x else "Owner/" + x): x for x in SITES}; short = {f.split("/", 1)[1]: f for f in full}
+    if a and (a[0] == repo or a[0] in full or a[0] in short):
+        if a[0] != repo: f = a[0] if a[0] in full else short[a[0]]; repo = f.split("/", 1)[1]; REPO = "/repos/" + f; BASES = {"main", "development"}
         a = a[1:]
     if len(a) not in (1, 2) or not a[0].isascii() or not a[0].isdigit() or a[1:] not in ([], ["check"]): print(__doc__); return 1
     n = int(a[0])
