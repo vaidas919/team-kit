@@ -6,18 +6,33 @@ You are responsible for your own supplier's terms. This kit does not say what th
 
 Put your Claude API key in your own environment only, never in this repo.
 
-Two ways to use it: the small kit below runs anywhere in minutes; [system/](system/README.md) rebuilds the complete setup on a Mac, on Ubuntu or on Windows through WSL2 (locked containers, team chat, memory, code server, local model) with one script.
+Two ways to use it: the small kit below runs anywhere in minutes; [system/](system/README.md) rebuilds the complete setup on a Mac, on Ubuntu or on Windows through WSL2 (locked containers, team chat, memory, code server, local model) with one script. Its members run on Claude (API key) or on Codex (ChatGPT login); the small kit runs on Claude.
 
 Recommended with either: a second pair of eyes outside the team. Members approve each other's work, and two of them can miss the same thing. [system/overseer/](system/overseer/README.md) is a ready chat for that, with a prompt and a sandbox: it compares results with what you asked for, names faults and decides nothing. Its start command is made for the full setup; for the small kit use its [prompt](system/overseer/prompt.md) as a guide.
+
+## Recommendation
+Start small. Run the kit with two members for a week before you add a third, and keep the cheapest model until an answer is not good enough.
+
+A team that works well has four roles. Names are only labels. The full setup in `system/` calls its roles architect (the CTO), lead, builder, maker and reviewer, and gives them names in `system/names.example`.
+- CTO: sets technical direction, keeps the decision record, answers the team's questions.
+- Team lead: splits the owner's request into bounded tasks and hands each to one member.
+- Designer: owns how things look and read; checks that the result is usable by the person who asked.
+- Developer: writes and tests the change; does not merge its own work.
+
+Rules that save the most trouble: one task per member at a time; a second member reviews before anything is merged; keep the owner's decisions in one searchable file rather than in several lists; keep your key and your data out of the repo. Do not give a member more tools than its task needs.
+
+To have your own agent set the kit up for you, paste [docs/SETUP-PROMPT.md](docs/SETUP-PROMPT.md) into it.
 
 ## Quick start (clone to first answer)
 Needs: Linux/macOS, python3, the `claude` command (Claude Code), and your own API key.
 
-    git clone https://github.com/vaidas919/team-kit team && cd team
+    # Replace OWNER below with the account that holds the repo.
+    git clone https://github.com/OWNER/team-kit team && cd team
     export ANTHROPIC_API_KEY=...          # your own key, in your own shell only
     export DAILY_LIMIT_USD=2              # the kit stops for the day at this spend
     cp config/team.example config/team
     cp config/self-training.example config/self-training
+    mkdir -p inbox
     printf 'Say hello in one sentence and name your role.\n' > inbox/001-hello.md
     scripts/runner config/team            # wakes member-a once for the new file
     cat cost.log                          # date, member, cost of each session
@@ -34,7 +49,7 @@ How it fits together:
 - Container: set `KIT_USE_DOCKER=yes` and `KIT_IMAGE=<image with claude installed>` to run each session in a container (only the kit folder is mounted). Without it the session runs directly on your machine.
 - `scripts/merge-gate examples/status.json` says PASS or why not.
 - `scripts/decision-find examples/decisions.json` (situation on stdin) and `scripts/history-index` look things up before you ask again.
-- `scripts/grep-gate <folder>` finds keys, personal paths and email addresses. Run it before you train or publish. `tests/test-build-dataset` and `tests/test-kit` check the scripts.
+- `scripts/grep-gate <folder>` finds keys, personal paths and email addresses. Run it before you train or publish. `tests/test-build-dataset`, `tests/test-kit` and `tests/test-codex` check the scripts.
 - Self-training (optional): `mkdir -p data && cp examples/records.jsonl data/records.jsonl`, then see `docs/SELF-TRAINING.md`. Supplier text is off by default. `feed-finished-work` writes to `data/records.jsonl`, never into `examples/`.
 
 Your training data stays out of git (`.gitignore`). Do not publish it.

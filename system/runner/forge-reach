@@ -3,9 +3,9 @@ set -u; export PATH=@BIN@:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 [ "$(id -un)" = @TEAM_USER@ ] || { echo "   forge-reach: run as @TEAM_USER@"; exit 1; }
 export HOME=@TEAM_HOME@
 IMG=docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
-LGWS="172.18.0.3 172.18.0.4 172.18.0.5 172.18.0.6 172.18.0.7 172.18.0.30"; VER=4
-TNET=try-model-net; TSUB=10.213.47.0/29; TFIP=10.213.47.2; TMIP=10.213.47.3
-AIP=172.18.0.12; EIP=172.19.0.12; GWS="172.18.0.3 172.18.0.4 172.18.0.5 172.18.0.6"
+LGWS="@AGENTS_NET@.3 @AGENTS_NET@.4 @AGENTS_NET@.5 @AGENTS_NET@.6 @AGENTS_NET@.7 @AGENTS_NET@.30"; VER=4
+TNET=try-model-net; TSUB=@TRY_SUBNET@; TFIP=@TRY_NET@.2; TMIP=@TRY_NET@.3
+AIP=@AGENTS_NET@.12; EIP=@EGRESS_NET@.12; GWS="@AGENTS_NET@.3 @AGENTS_NET@.4 @AGENTS_NET@.5 @AGENTS_NET@.6"
 DC=$(mktemp -d "${TMPDIR:-/tmp}/forge-reach.XXXXXX") || exit 1; trap 'rm -rf "$DC"' EXIT
 D(){ DOCKER_CONFIG="$DC" DOCKER_HOST=@SOCK@ docker "$@"; }
 VMF(){ @TEAM_ROOT@/machine run iptables "$@"; }
@@ -30,11 +30,11 @@ allow_try(){
   VMF -C DOCKER-USER -s $TMIP/32 -d $TFIP/32 -p tcp --dport 11434 -j ACCEPT 2>/dev/null || VMF -I DOCKER-USER 1 -s $TMIP/32 -d $TFIP/32 -p tcp --dport 11434 -j ACCEPT || { echo "   forge-reach: could not add the try-model firewall allow"; return 1; }
   VMF -C DOCKER-USER -s $TFIP/32 -d $TMIP/32 -p tcp --sport 11434 -m conntrack --ctstate ESTABLISHED -j ACCEPT 2>/dev/null || VMF -I DOCKER-USER 1 -s $TFIP/32 -d $TMIP/32 -p tcp --sport 11434 -m conntrack --ctstate ESTABLISHED -j ACCEPT || { echo "   forge-reach: could not add the try-model firewall return allow"; return 1; }
 }
-echo "   .40 rules before:"; VMF -S DOCKER-USER | grep 172.18.0.40 || echo "   (none)"
-for r in "-s 172.18.0.40/32 -d $AIP/32 -p tcp --dport 11434 -j ACCEPT" "-s $AIP/32 -d 172.18.0.40/32 -p tcp --sport 11434 -m conntrack --ctstate ESTABLISHED -j ACCEPT"; do
+echo "   .40 rules before:"; VMF -S DOCKER-USER | grep @AGENTS_NET@.40 || echo "   (none)"
+for r in "-s @AGENTS_NET@.40/32 -d $AIP/32 -p tcp --dport 11434 -j ACCEPT" "-s $AIP/32 -d @AGENTS_NET@.40/32 -p tcp --sport 11434 -m conntrack --ctstate ESTABLISHED -j ACCEPT"; do
   while VMF -D DOCKER-USER $r 2>/dev/null; do :; done
 done
-echo "   .40 rules after:"; VMF -S DOCKER-USER | grep 172.18.0.40 || echo "   (none)"
+echo "   .40 rules after:"; VMF -S DOCKER-USER | grep @AGENTS_NET@.40 || echo "   (none)"
 for ip in $GWS; do
   allow -s $ip/32 -d $AIP/32 -p tcp --dport 3000 -j ACCEPT
   allow -s $AIP/32 -d $ip/32 -p tcp --sport 3000 -m conntrack --ctstate ESTABLISHED -j ACCEPT
@@ -55,7 +55,7 @@ fi
 if [ -z "${RUNNING:-}" ]; then
 CODE=$(cat <<'PYEOF'
 import http.client, http.server, socket, threading
-OK = {"172.18.0.3", "172.18.0.4", "172.18.0.5", "172.18.0.6"}
+OK = {"@AGENTS_NET@.3", "@AGENTS_NET@.4", "@AGENTS_NET@.5", "@AGENTS_NET@.6"}
 def pipe(a, b):
     try:
         while True:
@@ -75,7 +75,7 @@ def handle(c, addr):
     try: t.start()
     except RuntimeError: c.close(); u.close(); return
     pipe(u, c); t.join(5); c.close(); u.close()
-NAMES = {"172.18.0.3": "reviewer", "172.18.0.4": "maker", "172.18.0.5": "builder", "172.18.0.6": "lead", "172.18.0.7": "architect", "172.18.0.30": "memory", "10.213.47.3": "try-model"}
+NAMES = {"@AGENTS_NET@.3": "reviewer", "@AGENTS_NET@.4": "maker", "@AGENTS_NET@.5": "builder", "@AGENTS_NET@.6": "lead", "@AGENTS_NET@.7": "architect", "@AGENTS_NET@.30": "memory", "@TRY_NET@.3": "try-model"}
 class Model(http.server.BaseHTTPRequestHandler):
     timeout = 30
     def log_message(self, *a): pass

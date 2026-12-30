@@ -29,5 +29,5 @@ else echo "   Ollama is not installed. Install it from https://ollama.com/downlo
 say 5 "user $U"
 id "$U" >/dev/null 2>&1 || { useradd -m -s /bin/bash "$U"; echo "   made"; }
 usermod -aG docker "$U"; H=$(getent passwd "$U" | cut -d: -f6); chmod 700 "$H"
-for h in /home/*/; do h=${h%/}; [ "$h" = "$H" ] || { p=$(stat -c %a "$h"); [ "${p: -1}" = 0 ] || { chmod o-rwx "$h"; echo "   closed $h to other users"; }; }; done
+for h in "$(dirname "$H")"/*/; do h=${h%/}; [ "$h" = "$H" ] || { p=$(stat -c %a "$h"); [ "${p: -1}" = 0 ] || { chmod o-rwx "$h"; echo "   closed $h to other users"; }; }; done
 echo; [ -z "${MISS:-}" ] && echo "DONE (${SECONDS}s). Now: sudo -iu $U, clone the kit there, and run system/install.sh" || { echo "NOT DONE: Ollama is missing (above)"; exit 1; }

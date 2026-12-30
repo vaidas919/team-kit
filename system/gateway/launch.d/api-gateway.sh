@@ -1,10 +1,10 @@
-: "${TEAM_SOCK:=@SOCK@}"; : "${EGRESS_PROXY=172.18.0.10:3129}"
+: "${TEAM_SOCK:=@SOCK@}"; : "${EGRESS_PROXY=@AGENTS_NET@.10:3129}"
 D=(@DOCKER@ --host "$TEAM_SOCK")
 "${D[@]}" ps -a --format '{{.Names}}' | grep -qx api-gateway && { echo "api-gateway already exists; caller stops/removes first"; exit 1; }
 INTERNAL=$("${D[@]}" network inspect agents -f '{{.Internal}}')
 PUB=(); [ "$INTERNAL" = true ] || PUB=(-p 127.0.0.1:8795:8795)
 "${D[@]}" run -d --init --name api-gateway --label role=api-gateway --restart unless-stopped \
-  --network agents --ip 172.18.0.2 ${PUB[@]+"${PUB[@]}"} \
+  --network agents --ip @AGENTS_NET@.2 ${PUB[@]+"${PUB[@]}"} \
   --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges=true --read-only \
   --pids-limit 128 --cpus 1 --memory 256m \
   --mount "type=bind,source=$HOME/TeamBox/gateway,target=/gw" \

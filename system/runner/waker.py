@@ -231,7 +231,7 @@ STD = HOME + "/.team-runner"; SF = "state.json"
 LOOPN = 3
 SHARED = HOME + "/TeamBox/shared"
 SKIP = {"inbox", "outbox", "handoff.md", ".continue", ".task-done", ".nothing-to-answer", "memory-feed.log", "team-start.log", "TASKS.md",
-        ".decisions.log", ".local-first.log", "local-model-use.json", ".local-model-use.new"}
+        "notes", "QUEUE.md", ".decisions.log", ".local-first.log", "local-model-use.json", ".local-model-use.new"}
 NOISE = {"__pycache__", ".pytest_cache", ".cache", "node_modules", ".DS_Store"}
 def prune(dp, dn, fn):
     if os.path.basename(dp) == ".git": dn[:] = [x for x in dn if x == "refs"]; fn = [x for x in fn if x == "packed-refs"]
@@ -290,7 +290,7 @@ def iruid():
 NEXT = re.compile(r"(?m)^\s*NEXT:\s*\S")
 RUNMAX = 1800
 FLAGAFTER = 7200
-OLD = 86400
+OLD = 86400; HISTORY = 7 * 86400
 ACK = re.compile(r"^\s*(ok|okay|k|kk|thanks|thank you|thx|ty|noted|great|cool|nice|👍|🙏)[\s.!]*$", re.I)
 GUARD = re.compile(r"context guard", re.I)
 LIMIT = re.compile(r"usage limit|rate limit|limit reached|out of (credits|usage)|quota|too many requests|\b429\b", re.I)
@@ -322,6 +322,8 @@ def save():
         os.replace(SF + ".new", SF, src_dir_fd=d, dst_dir_fd=d)
     except OSError as e: say(f"state not saved: {e}")
     finally: os.close(d)
+TASKREF = re.compile(r"TASKS\.md|\bwith:", re.I)
+def tasksig(): return hashlib.sha256("\n".join(tasks()).encode("utf-8", "replace")).hexdigest()[:16]
 READY = re.compile(r"(?m)^[ \t*-]*@architect\b[:,]? request \d+ is ready, send the install job\b")
 def named(text):
     """Members named with @ outside quotes and code."""
@@ -335,6 +337,7 @@ def age(m):
         return time.time() - datetime.fromisoformat(str(m.get("ts")).replace("Z", "+00:00")).timestamp()
     except (ValueError, TypeError): return 0
 def deliver(a, m, src, wake=True):
+    if src != "runner" and src != a: S["pnudge"].pop(a, None)   # only a chain of the runner's own nudges is braked
     stamp = re.sub(r"[^0-9A-Za-z]", "", str(m.get("ts") or ""))[:15] or str(int(time.time()))
     head = (f"<!-- Owner, in the team chat, {m.get('ts')} -->\n" if src == "owner" else
             f"<!-- from the overseer chat (a chat outside the team that checks results for Owner), not Owner: it names faults and facts and decides nothing; the architect decides. {m.get('ts')}. -->\n" if src == "cto" else
@@ -409,7 +412,9 @@ def handle(m):
         elif "architect" in tg:
             wk = [x for x in wk if x != "architect"]
             k = released(frm, "architect", text) if frm in (S.get("asked") or []) else True
-            if k is not True or READY.search(text): wk.append("architect")
+            tk = frm == LEAD and bool(TASKREF.search(text)) and S["tasksig"] != tasksig()
+            if k is not True or READY.search(text) or tk: wk.append("architect")
+            if tk: S["tasksig"] = tasksig()
             if k is False: S["asked"] = [x for x in S["asked"] if x != frm]
         if NEXT.search(text) and frm not in tg: tg.append(frm); wk.append(frm)
         if frm == LEAD and S.get("oversee"):
@@ -422,7 +427,7 @@ def handle(m):
                 if released(frm, a, text): say(f"driver: {frm} -> {a}: asks nothing, not woken")
                 elif a != "architect": ask("ho", frm, a, m, ref(m))
                 continue
-            free = released(frm, a, text) if a != frm and not (a == "architect" and READY.search(text)) else False
+            free = released(frm, a, text) if a != frm and not (a == "architect" and (READY.search(text) or (frm == LEAD and S["tasksig"] == tasksig() and TASKREF.search(text)))) else False
             if free is not False:
                 deliver(a, m, frm, wake=False)
                 if free: say(f"driver: {frm} -> {a}: asks nothing, not woken")
@@ -430,7 +435,7 @@ def handle(m):
                 continue
             if S["held"].get(a): note(frm, f"{a} is held after a usage limit; your message is queued for it."); 
             handover(frm, a, m)
-LMP = @MODEL_PORT@; WINP = @WINDOW_PORT@; LMBIN = "@OLLAMA@"; JM = "qwen2.5:7b-instruct"; DRAFTWAIT = 10
+LMP = @MODEL_PORT@; WINP = @WINDOW_PORT@; LMBIN = "@OLLAMA@"; JM = "@LOCAL_MODEL@"; DRAFTWAIT = 10
 lmproc = None; lmt = lmsince = 0.0; JQ = queue.Queue(); JR = queue.Queue(); ASKED = 0; LT = {}; PEND = set(); DW = {}; quiet0 = 0.0
 def lmup():
     import socket
@@ -526,6 +531,7 @@ class Window(http.server.BaseHTTPRequestHandler):
             try: self.out(502, b'{"error":"the local model gave no answer"}')
             except OSError: pass
 USEF = SHARED + "/local-model-use.json"; USEL = threading.Lock()
+MRW = set(); MRD = set()   # members in a run now, and those of them already counted as having used the local model in it
 def use(who, what):
     try:
         with USEL:
@@ -555,6 +561,7 @@ def use(who, what):
     except Exception: pass
 def lcall(who, model, n, m, waited, took):
     use(who, "answers" if model == JM else "lookups")
+    if who in MRW and who not in MRD: MRD.add(who); use(who, "model_runs")
     try:
         with LCL:
             fd = os.open(LCALLS, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
@@ -593,7 +600,7 @@ def lmstart():
     lmsince = time.time()
     S["lmpid"] = 0
     try:
-        lmproc = subprocess.Popen([LMBIN, "serve"], cwd=HOME, env=dict(ENV, OLLAMA_HOST=f"127.0.0.1:{LMP}", OLLAMA_MAX_LOADED_MODELS="2", OLLAMA_NUM_PARALLEL="1", OLLAMA_KEEP_ALIVE="2m", OLLAMA_NO_CLOUD="1"),
+        lmproc = subprocess.Popen(["/usr/bin/nice", "-n", "19", LMBIN, "serve"], cwd=HOME, env=dict(ENV, OLLAMA_HOST=f"127.0.0.1:{LMP}", OLLAMA_MAX_LOADED_MODELS="2", OLLAMA_NUM_PARALLEL="1", OLLAMA_KEEP_ALIVE="2m", OLLAMA_NO_CLOUD="1"),
                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         S["lmpid"] = lmproc.pid; say("local model server started")
     except OSError as e: say(f"local model server did not start: {e}")
@@ -760,6 +767,8 @@ def answers():
             if x in S["broken"] and f != "architect" and S["crash"].get(x, wsig(x)) == wsig(x): say(f"driver: {x} keeps breaking off; {f}'s word does not wake it again until a file of {x} changes"); continue
             S["queue"][x].append({"ref": j["ref"], "ts": j["ts"], "src": f}); say(f"driver: {f} -> {x}: there is work to start, woken")
         elif ans == "yes" and x not in run and not S["queue"][x]:
+            if S["pnudge"].get(x) == wsig(x): say(f"driver: {x} was nudged for a promise and nothing of {x} changed since; not nudged again"); continue
+            S["pnudge"][x] = wsig(x)
             nudge(x, "In your last reply you said what you will do next. Do it now and report the result."); say(f"driver: {x} announced a next step, woken to do it")
 def resetat(a, since):
     """When the limit that stopped a's run ends, from the gateway's own record of a's calls in that run; None if it records no limit."""
@@ -789,6 +798,10 @@ def handon(a, why, lp):
 FREE = 8; PACEMAX = 900
 def pause(n): return 0 if n < FREE else min(PACEMAX, QUIETSTEP * 2 ** min(n - FREE, 10))
 COOLTEAM = 90
+def oneonly():
+    """A ChatGPT login serves one run at a time, so with Codex the members take turns."""
+    try: return bool(run) and open(HOME + "/TeamBox/engine").readline().strip() == "codex"
+    except OSError: return False
 def cool(a):
     return 20 if any(e.get("src") in ("owner", "door", "cto") for e in S["queue"][a]) else COOLTEAM
 def paced(a):
@@ -1000,7 +1013,7 @@ first = S is None or not S.get("seen")
 if first: S = {}
 for k, v in (("seen", []), ("queue", {}), ("open", {}), ("held", {}), ("sent", {}), ("lastreply", {}), ("flagged", []), ("loop", {}), ("loopnoted", []), ("fsig", ""), ("irday", {}), ("rotate", {}), ("irtimes", []), ("irflood", False)):
     if not isinstance(S.get(k), type(v)): S[k] = v
-for k, v in (("heldtil", {}), ("crash", {}), ("quiet", ""), ("quiettold", ""), ("intake", False), ("taskcopy", ""), ("quietn", 0), ("asks", []), ("chain", {}), ("slowtold", []), ("openmin", -1), ("broken", []), ("quietat", 0.0), ("quietwait", 0), ("quietslow", 0), ("lmpid", 0)):
+for k, v in (("heldtil", {}), ("crash", {}), ("quiet", ""), ("quiettold", ""), ("intake", False), ("taskcopy", ""), ("quietn", 0), ("asks", []), ("chain", {}), ("slowtold", []), ("openmin", -1), ("broken", []), ("quietat", 0.0), ("quietwait", 0), ("quietslow", 0), ("lmpid", 0), ("pnudge", {}), ("tasksig", "")):
     if not isinstance(S.get(k), type(v)): S[k] = v
 S["asks"] = [j for j in S["asks"] if isinstance(j, dict) and j.get("kind") in ("ho", "self") and j.get("f") in WS and j.get("x") in WS and "text" in j]
 for j in S["asks"]: ASKED += 1; JQ.put(j)
@@ -1015,6 +1028,9 @@ if first:
         d, r = outfiles(a)
         if d is not None: os.close(d)
         S["sent"][a] = [n for n, t in r]
+else:
+    past = [r for r in (ref(m) for m in msgs() if age(m) > HISTORY) if r not in seen]
+    if past: seen.update(dict.fromkeys(past)); say(f"{len(past)} chat messages older than {HISTORY // 86400} days were never handled; they count as history, nobody is woken for them")
 sent = {a: dict.fromkeys(S["sent"][a]) for a in WS}; SMT = {}
 if not isinstance(S.get("lastmt"), dict): S["lastmt"] = {}
 last = {}; run = {}; mode = {}; T0 = time.time(); hb = 0; stop = False
@@ -1078,6 +1094,7 @@ def doordone(why=""):
     except (OSError, ValueError, KeyError): out, q = f"NOT FINISHED: {why or 'the job broke off'}. Look at the state before you try again.", ""
     out = out.encode("utf-8", "replace").decode()
     if q: note("architect", q)
+    S["pnudge"].pop("architect", None)   # a result of the door is not the runner's own nudge
     deliver("architect", {"id": "door-job-" + n[:-5], "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "text": f"Your job on the Mac, {n}:\n{KEY.sub(lambda k: k[0] if re.fullmatch('[0-9a-f]{40}|[0-9a-f]{64}', k[0]) else '[hidden]', out)[-60000:]}"}, "runner", wake=not n.startswith("runner-"))
     for f in ("res.json", "name"):
         with contextlib.suppress(OSError): os.unlink(f"{DOORD}/{f}")
@@ -1199,7 +1216,7 @@ try:
                             except OSError: pass
                         note(a, f"{a}'s run passed {RUNMAX // 60} minutes and was stopped; its run log is in @TEAM_USER@'s {lp}.")
                     if proc.poll() is not None:
-                        del run[a]; c = proc.returncode; changed = True
+                        del run[a]; MRW.discard(a); MRD.discard(a); c = proc.returncode; changed = True
                         say(f"{a}: turn ended, exit {c}, {int(time.time() - t)}s")
                         try: tail = open(lp, "rb").read()[-4000:].decode("utf-8", "replace")
                         except OSError: tail = ""
@@ -1240,7 +1257,7 @@ try:
                                                    "text": f"{a} ended its run without a reply (no new file in its outbox/chat). See what it needs and hand the work on."}, "runner")
                 if S["queue"][a] and a not in run and S["held"].get(a): skip(a, "held")
                 elif S["queue"][a] and a not in run and time.time() - last.get(a, 0) < cool(a): skip(a, "cooldown")
-                if S["queue"][a] and a not in run and not S["held"].get(a) and time.time() - last.get(a, 0) >= cool(a) and not paced(a):
+                if S["queue"][a] and a not in run and not S["held"].get(a) and time.time() - last.get(a, 0) >= cool(a) and not oneonly() and not paced(a):
                     L = HOME + "/bin/" + LAUNCH[a]
                     try:
                         bd = os.open(HOME + "/bin", DFL)
@@ -1265,7 +1282,7 @@ try:
                     now = time.time(); last[a] = now; c = S["chain"].setdefault(a, [0, now]); c[0] += 1; c[1] = now
                     for e in S["queue"][a]: e["at"] = now
                     S["open"][a] += S["queue"][a]; S["queue"][a] = []
-                    run[a] = (proc, now, lp, outnames(a)); changed = True; say(f"{a}: woken in its container" + (" (fresh session)" if md == "--chat-fresh" else "")); use(a, "runs")
+                    run[a] = (proc, now, lp, outnames(a)); changed = True; say(f"{a}: woken in its container" + (" (fresh session)" if md == "--chat-fresh" else "")); use(a, "runs"); MRW.add(a); MRD.discard(a)
                 od, files = outfiles(a)
                 try:
                     for n, mt in files:

@@ -5,7 +5,7 @@ TRIES = int(os.environ.get("DOOR_TRIES", "45")); DOCKER = os.environ.get("DOOR_D
 ENV = {"PATH": "@BIN@:/usr/bin:/bin", "HOME": HOME, "DOCKER_HOST": "@SOCK@"}
 MEMBERS = {"builder", "maker", "reviewer", "lead"}
 PROGREPO = "team-handbook"
-MODELNET = "try-model-net"; MODELSUBNET = "10.213.47.0/29"; MODELIP = "10.213.47.3"
+MODELNET = "try-model-net"; MODELSUBNET = "@TRY_SUBNET@"; MODELIP = "@TRY_NET@.3"
 SEEN = {"chat", "memory", "memory-embed", "fwd-forge", "forgejo", "api-gateway", "egress-proxy", "gw-builder", "gw-maker", "gw-reviewer", "gw-lead", "gw-architect"}
 RESTART = {"memory", "memory-embed", "forgejo"}
 PROGS = {"memory": ({"memory.py": BOX + "/memory/prog/memory.py"}, "memory", False),

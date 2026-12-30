@@ -1,0 +1,117 @@
+#!/bin/bash
+# Runs one member with Codex (ChatGPT login) instead of Claude Code. Called by bin/start-<member> when TeamBox/engine says "codex".
+# usage: member-codex <member> <memory> <options of the Claude launcher>; the prompt (-p) and --continue/--resume are used, the rest is Claude's.
+set -u; export PATH=@BIN@:/usr/bin:/bin:/usr/sbin:/sbin; umask 077
+[ "$(id -un)" = @TEAM_USER@ ] || { echo "Run this as @TEAM_USER@."; exit 1; }
+A=$1; MEM=$2; shift 2
+case "$A" in reviewer) IP=3;; maker) IP=4;; builder) IP=5;; lead) IP=6;; architect) IP=7;; *) exit 1;; esac   # the addresses forge-reach knows the members by
+B=@TEAM_HOME@/TeamBox; MH=$B/$A-home; C=$B/codex-state/$A; L=$B/codex-login; IMG=local/team-member:v1
+PROMPT=""; GO=fresh; prev=""
+for x in "$@"; do case "$prev" in -p) PROMPT=$x;; --resume) GO=$x;; esac; [ "$x" = --continue ] && GO=last; prev=$x; done
+[ -n "$PROMPT" ] || { echo "Codex members are started by the runner only."; exit 1; }
+[ -s "$L/auth.json" ] || { echo "No Codex login: sign in with 'codex login --device-auth' for $L first."; exit 1; }
+good(){ python3 -I -c 'import json,sys; t=json.load(open(sys.argv[1]))["tokens"]; sys.exit(not (t["access_token"] and t["refresh_token"]))' "$1" 2>/dev/null; }
+age(){ python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("last_refresh") or "")' "$1" 2>/dev/null; }
+# One run at a time: a ChatGPT login may not be used by several runs at once. The lock ends with this process.
+exec 9>"$L/lock"; perl -e 'alarm 1500; open(F, ">&=", 9) or die; flock(F, 2) or die' || { echo "another member's Codex run did not end in time"; exit 1; }
+# Codex's own folder is mounted for Codex runs only and closed to the commands a member runs, so nothing in it was put there by a member.
+[ ! -L "$B/codex-state" ] && [ ! -L "$C" ] || { echo "$C is a link; not started"; exit 1; }
+mkdir -p "$C"; chmod 700 "$B/codex-state" "$C"
+D=(@DOCKER@ --host "@SOCK@")
+# a run whose starter was killed may still be going with the login: end it first. The member's Claude gateway holds the same address.
+old=$("${D[@]}" ps -aq --filter label=codex-run) || { echo "Docker does not answer"; exit 1; }
+[ -z "$old" ] || "${D[@]}" rm -f $old >/dev/null 2>&1 || { echo "a leftover Codex run could not be ended"; exit 1; }
+"${D[@]}" rm -f "gw-$A" >/dev/null 2>&1
+back(){ [ -f "$C/auth.json" ] && [ ! -L "$C/auth.json" ] || return 0
+  if good "$C/auth.json" && [[ "$(age "$C/auth.json")" > "$(age "$L/auth.json")" ]]; then cp "$C/auth.json" "$L/new" && mv "$L/new" "$L/auth.json"; fi; rm -f "$C/auth.json"; }
+back   # a run that was cut off may have left a renewed login behind
+# What the owner decided and the start page. The architect can change these programs, so they run in a container of their own, without the login.
+P=http://@AGENTS_NET@.10:3129; NP=localhost,127.0.0.1,@AGENTS_NET@.12,@AGENTS_NET@.30
+CTX=$("${D[@]}" run --rm --init --label codex-run=1 --network agents --ip @AGENTS_NET@.$IP --user "$(id -u):$(id -g)" \
+  --cap-drop ALL --security-opt no-new-privileges=true --read-only --pids-limit 128 --cpus 1 --memory 512m --tmpfs /tmp:rw,nosuid,nodev,size=64m,mode=1777 \
+  --mount "type=bind,source=$B/$A-work,target=/workspace" --mount "type=bind,source=$B/architect-work/decisions,target=/team-decisions,readonly" \
+  --env HOME=/tmp --env ANTHROPIC_BASE_URL="http://none/$A" --env NO_PROXY=$NP --env no_proxy=$NP --workdir /workspace \
+  --entrypoint /usr/bin/timeout "$IMG" 40 python3 -I /team-decisions/attach.py < /dev/null 2>/dev/null 9>&- | head -c 60000)
+[ -z "$CTX" ] || PROMPT="$PROMPT
+
+$CTX"
+rm -f "$C/auth.json" "$C/config.toml" "$C/AGENTS.md"; cp "$L/auth.json" "$C/auth.json"; cp "$B/$A-work/CLAUDE.md" "$C/AGENTS.md"
+M=$(head -n 1 "$B/codex-model.$A" 2>/dev/null || head -n 1 "$B/codex-model" 2>/dev/null || true)
+{ [[ $M =~ ^[a-z0-9.-]+$ ]] && echo "model = \"$M\""
+W=write; [ "$A" = architect ] && W=read
+cat <<T
+approval_policy = "never"
+default_permissions = "member"
+project_doc_max_bytes = 0
+check_for_update_on_startup = false
+[analytics]
+enabled = false
+[permissions.member.filesystem]
+":root" = "read"
+"/workspace" = "write"
+"/tmp" = "write"
+"@MEMBER_HOME@" = "write"
+"/shared" = "$W"
+"/codex" = "deny"
+[permissions.member.network]
+enabled = true
+[projects."/workspace"]
+trust_level = "untrusted"
+T
+} > "$C/config.toml"
+O=$(mktemp "$L/run.XXXXXX"); N="$A-$(date -u +%Y%m%dT%H%M%SZ)-$$"; T0=$(date +%s)
+end(){ trap '' INT TERM; "${D[@]}" stop -t 5 "$N" >/dev/null 2>&1; back; rm -f "$O"; exit 143; }; trap end INT TERM
+TH=""; [ "$GO" = last ] && TH=$(head -n 1 "$C/thread" 2>/dev/null); [[ $GO =~ ^[0-9a-f-]{36}$ ]] && TH=$GO; [[ $TH =~ ^[0-9a-f-]{36}$ ]] || TH=""
+SHM=(); [ "$A" = architect ] && SHM=(,readonly)
+TT=(); [ -d "$B/team-tools/$A" ] && TT=(--mount "type=bind,source=$B/team-tools/$A,target=/team-tools,readonly")
+"${D[@]}" run --rm --init --name "$N" --label agent="$A" --label codex-run=1 --network agents --ip @AGENTS_NET@.$IP --user "$(id -u):$(id -g)" \
+  --cap-drop ALL --security-opt no-new-privileges=true --read-only --pids-limit 512 --cpus 1 --memory "$MEM" \
+  --tmpfs /tmp:rw,nosuid,nodev,size=512m,mode=1777 \
+  --mount "type=bind,source=$MH,target=@MEMBER_HOME@" --mount "type=bind,source=$C,target=/codex" --mount "type=bind,source=$B/$A-work,target=/workspace" \
+  --mount "type=bind,source=$B/shared,target=/shared${SHM[0]:-}" ${TT[@]+"${TT[@]}"} \
+  --mount "type=bind,source=$B/architect-work/decisions,target=/team-decisions,readonly" \
+  --security-opt "seccomp=$B/profiles/agent-userns-v1.json" --security-opt apparmor=agent-bwrap \
+  --env HOME=@MEMBER_HOME@ --env CODEX_HOME=/codex --env ANTHROPIC_BASE_URL="http://none/$A" \
+  --env HTTPS_PROXY=$P --env HTTP_PROXY=$P --env https_proxy=$P --env http_proxy=$P --env NO_PROXY=$NP --env no_proxy=$NP \
+  --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=core.fsmonitor --env GIT_CONFIG_VALUE_0=false \
+  --env TH="$TH" --env PROMPT="$PROMPT" --workdir /workspace --entrypoint /bin/bash "$IMG" -c '
+    p="$PROMPT"; unset PROMPT
+    o=(--json --skip-git-repo-check)
+    if [ -n "$TH" ]; then codex exec resume "${o[@]}" "$TH" - <<<"$p"; else codex exec "${o[@]}" - <<<"$p"; fi' < /dev/null > "$O" 2>&1 9>&- &
+wait $!; RC=$?
+# translate: the runner reads the last lines of this output and, for a limit, the gateway's call list
+python3 -I - "$O" "$A" "$RC" "$T0" "$C" "$B" <<'PY'
+import glob, json, os, re, sys, time
+o, a, rc, t0, c, b = sys.argv[1:]; rc = int(rc); t0 = int(t0); text = ""; err = []; u = {}; th = ""; steps = 0; done = False
+for l in open(o, encoding="utf-8", errors="replace"):
+    try: d = json.loads(l)
+    except ValueError:
+        if l.strip(): err.append(l.strip()[:300])
+        continue
+    if not isinstance(d, dict): continue
+    t = d.get("type"); i = d.get("item") or {}
+    if t == "thread.started": th = d.get("thread_id") or ""
+    elif t == "turn.completed": u = d.get("usage") or {}; done = True
+    elif t == "item.completed":
+        steps += 1
+        if i.get("type") == "agent_message": text = i.get("text") or ""
+    elif t in ("error", "turn.failed"): err.append(str(d.get("message") or (d.get("error") or {}).get("message"))[:400]); done = False
+if re.fullmatch(r"[0-9a-f-]{36}", th): open(c + "/thread", "w").write(th + "\n")
+lim = {}
+for f in sorted((f for f in glob.glob(c + "/sessions/**/*.jsonl", recursive=True) if os.path.getmtime(f) >= t0), key=os.path.getmtime):
+    for l in open(f, encoding="utf-8", errors="replace"):
+        if '"rate_limits"' in l:
+            try: lim = json.loads(l)["payload"].get("rate_limits") or lim
+            except (ValueError, KeyError, AttributeError): pass
+hit = not done and re.search(r"usage limit|rate limit|limit reached|too many requests|\b429\b", " ".join(err), re.I)
+ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()); row = {"ts": ts, "agent": a, "engine": "codex", "status": 200 if done else 500, "usage": u, "steps": steps, "seconds": int(time.time()) - t0}
+W = [w for w in (lim.get("primary"), lim.get("secondary")) if isinstance(w, dict)]
+row["used_percent"] = {str(w.get("window_minutes")): w.get("used_percent") for w in W}
+if hit:
+    full = [w["resets_at"] for w in W if (w.get("used_percent") or 0) >= 99 and w.get("resets_at")]
+    row["status"] = 429; row["ratelimit"] = {"anthropic-ratelimit-unified-reset": int(max(full)) if full else int(time.time()) + 3600}
+with open(b + "/gateway/calls.jsonl", "a") as f: f.write(json.dumps(row) + "\n")
+print(json.dumps({"type": "result", "engine": "codex", "is_error": not done, "session_id": th, "num_turns": steps, "usage": u, "used_percent": row["used_percent"], "errors": [] if done else err[-3:], "result": text[-1500:]}))
+sys.exit(0 if done else rc or 1)
+PY
+RC=$?; back; rm -f "$O"; exit $RC

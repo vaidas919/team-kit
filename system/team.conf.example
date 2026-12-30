@@ -2,7 +2,7 @@
 TEAM_HOME="$HOME"                # home of the separate Mac account the team lives in
 TEAM_ROOT="$([ "$(uname -s)" = Darwin ] && echo /Library/Team || echo /opt/team)"   # the start programs; owned by root, so the team cannot change them (a folder in TEAM_HOME works for a trial)
 DROP_DIR="$HOME/TeamBox/drop"    # chat copy, and messages from outside the team
-OWNER_USER="$(id -un)"           # Mac account whose files in DROP_DIR/to-team count as messages from outside (another account needs a DROP_DIR it can reach, e.g. /Users/Shared/team)
+OWNER_USER="$(id -un)"           # Mac account whose files in DROP_DIR/to-team count as messages from outside (another account needs a DROP_DIR it can reach, a folder both accounts may open)
 CHAT_PORT=7800                   # http://127.0.0.1:7800
 FORGE_PORT=3000                  # http://127.0.0.1:3000
 WINDOW_PORT=11434                # where the team reaches the local model
@@ -11,3 +11,17 @@ VM_CPUS=2
 VM_MEMORY_GB=4
 VM_DISK_GB=30
 CLAUDE_CODE_VERSION=2.1.358     # the version this was tested with
+CODEX_VERSION=0.180.0            # the version this was tested with
+ENGINE=claude                    # which program the members run: claude (your own API key) or codex (your own ChatGPT login; members take turns)
+LOCAL_MODEL=qwen2.5:7b-instruct  # with 8 GB memory or an older processor: qwen2.5:1.5b-instruct (weaker answers)
+# Networks. Placeholders: set the values that fit your computer; the install creates these networks.
+# Each NET is the first three numbers of a private /16 (MEM_NET: of a /24); do not reuse a range your computer already uses.
+AGENTS_NET=172.28.0              # members and their gateways (no internet of their own). Fixed hosts: .2-.7 gateways, .10 egress proxy, .12 code server and local model, .30 memory
+EGRESS_NET=172.29.0              # the proxy's way out
+MEM_NET=172.30.38                # memory containers only
+TRY_NET=10.98.47                 # trial network for a model container
+MAC_HOST_IP=198.51.100.2         # Mac only: the address of the Mac as seen from the virtual machine (Colima shows it; leave as is unless it clashes with your network)
+LINUX_HOST_IP=198.51.100.1       # Linux only: the address of the host as seen from the containers (leave as is unless it clashes with your network)
+MAC_DNS_IP=198.51.100.3          # Mac only: the VM's name server address (leave as is unless it clashes with your network)
+PRIV_C="192.$((168)).0.0/16"     # the third private block (RFC 1918), blocked for the members like 10.0.0.0/8 and 172.16.0.0/12
+MEMBER_HOME=/member-home         # the home folder inside the member containers

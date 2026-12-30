@@ -3,7 +3,7 @@
 Usage: runner <config-file>
 config lines ("name = value"): inbox, seen_file, agent_command, daily_run_cap
 Runs once and exits; schedule it yourself if you want it repeated."""
-import os, subprocess, sys
+import os, shlex, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib_selftrain as L
 
@@ -14,7 +14,7 @@ seen = set(open(seen_file).read().split("\n")) if os.path.exists(seen_file) else
 new = [n for n in sorted(os.listdir(inbox)) if n not in seen and not n.startswith(".")]
 for n in new[:cap]:
     print("waking agent for", n, flush=True)
-    rc = subprocess.call(cfg["agent_command"].split() + [os.path.join(inbox, n)])
+    rc = subprocess.call(shlex.split(cfg["agent_command"]) + [os.path.join(inbox, n)])
     if rc == 0:  # seen only after an answer was written
         open(seen_file, "a").write(n + "\n")
     else:

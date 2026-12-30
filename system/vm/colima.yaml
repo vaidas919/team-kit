@@ -8,7 +8,7 @@ autoActivate: false
 network:
   address: false
   mode: shared
-  gatewayAddress: 192.168.5.2
+  gatewayAddress: @HOST_IP@
 forwardAgent: false
 docker:
   icc: false
@@ -22,14 +22,14 @@ provision:
   - mode: system
     script: |
       iptables -N DOCKER-USER 2>/dev/null || true
-      iptables -C DOCKER-USER -d 192.168.0.0/16 -j DROP 2>/dev/null || iptables -I DOCKER-USER -d 192.168.0.0/16 -j DROP
+      iptables -C DOCKER-USER -d @PRIV_C@ -j DROP 2>/dev/null || iptables -I DOCKER-USER -d @PRIV_C@ -j DROP
       iptables -C DOCKER-USER -d 172.16.0.0/12 -j DROP 2>/dev/null || iptables -I DOCKER-USER -d 172.16.0.0/12 -j DROP
       iptables -C DOCKER-USER -d 10.0.0.0/8 -j DROP 2>/dev/null || iptables -I DOCKER-USER -d 10.0.0.0/8 -j DROP
-      iptables -C DOCKER-USER -d 192.168.5.3 -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER -d 192.168.5.3 -j ACCEPT
-      iptables -C DOCKER-USER -d 192.168.5.2 -j DROP 2>/dev/null || iptables -I DOCKER-USER -d 192.168.5.2 -j DROP
-      iptables -C DOCKER-USER -d 192.168.5.2 -p tcp --dport @WINDOW_PORT@ -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER -d 192.168.5.2 -p tcp --dport @WINDOW_PORT@ -j ACCEPT
+      iptables -C DOCKER-USER -d @MAC_DNS_IP@ -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER -d @MAC_DNS_IP@ -j ACCEPT
+      iptables -C DOCKER-USER -d @HOST_IP@ -j DROP 2>/dev/null || iptables -I DOCKER-USER -d @HOST_IP@ -j DROP
+      iptables -C DOCKER-USER -d @HOST_IP@ -p tcp --dport @WINDOW_PORT@ -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER -d @HOST_IP@ -p tcp --dport @WINDOW_PORT@ -j ACCEPT
       iptables -C DOCKER-USER -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-      iptables -C DOCKER-USER -s 172.18.0.0/16 -d 172.18.0.10 -p tcp --dport 3129 -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER -s 172.18.0.0/16 -d 172.18.0.10 -p tcp --dport 3129 -j ACCEPT
+      iptables -C DOCKER-USER -s @AGENTS_SUBNET@ -d @AGENTS_NET@.10 -p tcp --dport 3129 -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER -s @AGENTS_SUBNET@ -d @AGENTS_NET@.10 -p tcp --dport 3129 -j ACCEPT
       [ -f /swapfile ] || { fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile; }
       swapon --show | grep -q /swapfile || swapon -p 1 /swapfile
       sysctl -qw vm.swappiness=10

@@ -1,0 +1,39 @@
+#!/bin/bash
+# Offline test of system/runner/member-codex with a fake docker: the login goes in and out, one run at a time, a limit is recorded, a session is continued.
+set -eu; root=$(cd "$(dirname "$0")/.." && pwd); t=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/codex-test.XXXXXX")" && pwd -P); trap 'rm -rf "$t"' EXIT
+B=$t/TeamBox; mkdir -p "$B"/{codex-login,gateway,shared,profiles,team-tools/builder,architect-work/decisions,builder-home,builder-work,architect-home}; echo rules > "$B/builder-work/CLAUDE.md"; echo rules > "$B/architect-work/CLAUDE.md"
+login(){ echo "{\"tokens\":{\"access_token\":\"$1\",\"refresh_token\":\"r\"},\"last_refresh\":\"$2\"}"; }
+login first 2027-01-01T00:00:00Z > "$B/codex-login/auth.json"
+sed -e "s#@TEAM_HOME@#$t#g; s#@TEAM_USER@#$(id -un)#g; s#@SOCK@#unix:///none#g; s#@DOCKER@#$t/docker#g; s#@AGENTS_NET@#172.28.0#g; s#@MEMBER_HOME@#/member-home#g; s#@BIN@#/opt/homebrew/bin#g" "$root/system/runner/member-codex" > "$t/mc"; chmod +x "$t/mc"
+! grep -oE '@[A-Z_]+@' "$t/mc" || { echo "FAIL a setting is not filled in"; exit 1; }
+cat > "$t/docker" <<F
+#!/bin/bash
+[ "\$3" = ps ] && { cat "$t/left" 2>/dev/null; exit 0; }; [ "\$3" = rm ] && { echo "\$*" >> "$t/removed"; exit 0; }; case "\$*" in *attach.py*) [ -e "$B/codex-state/builder/auth.json" ] && touch "$t/early"; case "\$*" in *target=/codex*) touch "$t/early";; esac; echo "OWNER DECIDED"; exit 0;; esac; printf '%s\n' "\$@" > "$t/args"; [ "\$3" = run ] || exit 0; a=builder; grep -q 'label' "$t/args" && a=\$(grep '^agent=' "$t/args" | cut -d= -f2); H=$B/codex-state/\$a
+[ -s "\$H/auth.json" ] && grep -q '"/codex" = "deny"' "\$H/config.toml" || { echo "no login"; exit 1; }
+[ -e "$t/busy" ] && touch "$t/overlap"; touch "$t/busy"; sleep 1; rm "$t/busy"
+mkdir -p "\$H/sessions"; case "\$(cat "$t/mode")" in
+ok) echo '{"type":"thread.started","thread_id":"01a2c451-1188-7262-896a-4e3cf3197180"}'; echo '{"type":"item.completed","item":{"type":"agent_message","text":"hello"}}'; echo '{"type":"turn.completed","usage":{"input_tokens":5}}';;
+renew) echo '$(login second 2027-02-01T00:00:00Z)' > "\$H/auth.json"; echo '{"type":"turn.completed","usage":{}}';;
+spoil) echo 'garbage' > "\$H/auth.json"; echo '{"type":"turn.completed","usage":{}}';;
+limit) echo '{"payload":{"rate_limits":{"primary":{"used_percent":100,"window_minutes":300,"resets_at":4000000000},"secondary":{"used_percent":20,"window_minutes":10080,"resets_at":4100000000}}}}' > "\$H/sessions/x.jsonl"; echo '{"type":"turn.failed","error":{"message":"You have hit your usage limit."}}'; exit 1;;
+esac
+F
+chmod +x "$t/docker"; bad(){ echo "FAIL $*"; exit 1; }; go(){ echo "$1" > "$t/mode"; shift; "$t/mc" "$@"; }; last(){ tail -1 "$B/gateway/calls.jsonl"; }
+# things a member may have planted in its own home change nothing
+mkdir -p "$B/builder-home/.codex/rules"; login planted 9999 > "$B/builder-home/.codex/auth.json"; ln -s "$t/victim" "$B/builder-home/.codex/thread"; echo keep > "$t/victim"
+echo leftover1 > "$t/left"
+o=$(go ok builder 3g -p "do it" --max-turns 5) || bad "plain run: $o"; echo "$o" | grep -q '"result": "hello"' || bad "no answer: $o"; grep -q "PROMPT=do it" "$t/args" && grep -q "OWNER DECIDED" "$t/args" || bad "prompt not passed"
+grep -q first "$B/codex-login/auth.json" && [ "$(cat "$t/victim")" = keep ] || bad "a planted file had an effect"
+grep -q "rm -f leftover1" "$t/removed" || bad "a leftover run was not ended"; rm "$t/left"
+grep -qx "172.28.0.5" "$t/args" || bad "the builder has no fixed address"; grep -q '"/shared" = "write"' "$B/codex-state/builder/config.toml" || bad "the builder cannot write to shared"
+[ ! -e "$B/codex-state/builder/auth.json" ] || bad "the login stayed with the member"
+go ok builder 3g -p more --continue >/dev/null; grep -q "TH=01a2c451" "$t/args" || bad "session not continued"
+go ok builder 3g -p new >/dev/null; grep -qx "TH=" "$t/args" || bad "a fresh run continued the old session"
+go renew builder 3g -p x >/dev/null; grep -q second "$B/codex-login/auth.json" || bad "a renewed login was lost"
+go spoil builder 3g -p x >/dev/null; grep -q second "$B/codex-login/auth.json" || bad "a spoiled login was taken over"
+go limit builder 3g -p x >/dev/null && bad "a limit counted as success"; last | grep -q '"status": 429' && last | grep -q '"anthropic-ratelimit-unified-reset": 4000000000' || bad "limit not recorded: $(last)"
+echo ok > "$t/mode"; "$t/mc" builder 3g -p a >/dev/null & "$t/mc" architect 2g -p b >/dev/null; wait; [ ! -e "$t/early" ] || bad "the shared start page ran within reach of the login"; [ ! -e "$t/overlap" ] || bad "two runs used the login at once"
+grep -q 'target=/shared,readonly' <("$t/mc" architect 2g -p b >/dev/null; cat "$t/args") || bad "the architect can write to shared"
+grep -q '"/shared" = "read"' "$B/codex-state/architect/config.toml" || bad "the architect's rules let it write to shared"
+if "$t/mc" builder 3g >/dev/null; then bad "ran without a prompt"; fi
+echo "test-codex: all passed"

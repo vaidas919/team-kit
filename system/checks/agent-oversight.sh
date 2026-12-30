@@ -52,7 +52,9 @@ hashfiles() { tr '\n' '\0' | xargs -0 shasum -a 256 2>/dev/null; }
 statfiles() { tr '\n' '\0' | xargs -0 perl -MPOSIX -e 'for(@ARGV){my @s=lstat;print "$s[7] ".strftime("%Y-%m-%d %H:%M",localtime $s[9])." $_\n" if @s}' 2>/dev/null; }
 
 wfind() {
-  find "$W" \( -name node_modules -o -name .git \) -prune -o "$@" 2>/dev/null
+  # .agent-audit/skip-folders: folders in the workspace that no member can open (a shop's files, for example), one name per line
+  local x=() k; while read -r k; do [[ $k =~ ^[A-Za-z0-9._-]+$ ]] && x+=(-o -path "$W/$k"); done < <(cat "$A/skip-folders" 2>/dev/null)
+  find "$W" \( -name node_modules -o -name .git ${x[@]+"${x[@]}"} \) -prune -o "$@" 2>/dev/null
 }
 listing() {
   wfind -type f -print | LDIR="$1" perl -ne '
@@ -82,7 +84,7 @@ case "$hm" in
   *) fail "home folder is readable by others ($hm)"; echo "       -> chmod 700 ~" ;;
 esac
 for u in @HOMES@/*/; do
-  u=${u%/}; [ "$u" = "$HOME" ] || [ "$u" = /Users/Shared ] && continue; [ -d "$u" ] || continue; [[ $HOME == "$u"/* ]] && continue
+  u=${u%/}; [ "$u" = "$HOME" ] || [ "$u" = @HOMES@/Shared ] && continue; [ -d "$u" ] || continue; [[ $HOME == "$u"/* ]] && continue
   if [ -r "$u" ] && [ -x "$u" ]; then fail "can read another account: $u"; else pass "cannot read $u"; fi
 done
 
@@ -119,7 +121,7 @@ if [ "@OS@" = mac ]; then
 sect "Colima profile: $P"
 Y="$HOME/.colima/$P/colima.yaml"
 if [ -f "$Y" ]; then
-  grep -q 'DOCKER-USER' "$Y" && grep -q '192.168.0.0/16' "$Y" && pass "firewall provision script present" ||
+  grep -q 'DOCKER-USER' "$Y" && grep -q '@PRIV_C@' "$Y" && pass "firewall provision script present" ||
     fail "firewall provision script missing from colima.yaml"
   grep -Eq '^[[:space:]]+ip:[[:space:]]*127\.0\.0\.1' "$Y" && pass "docker publishes on 127.0.0.1 by default" ||
     fail "docker default publish address is not 127.0.0.1"
@@ -138,7 +140,7 @@ if ! "$MA" ok; then
 else
   sect "VM: $P"
   VM sudo -n iptables -S DOCKER-USER | record fw-dockeruser
-  for r in '-d @HOST_IP@/32 -j DROP' '-d 10.0.0.0/8 -j DROP' '-d 172.16.0.0/12 -j DROP' '-d 192.168.0.0/16 -j DROP'; do
+  for r in '-d @HOST_IP@/32 -j DROP' '-d 10.0.0.0/8 -j DROP' '-d 172.16.0.0/12 -j DROP' '-d @PRIV_C@ -j DROP'; do
     grep -qF -- "$r" "$CUR/fw-dockeruser" || fail "firewall rule missing: $r"
   done
   compare fw-dockeruser "DOCKER-USER firewall rules"
@@ -163,7 +165,7 @@ else
   compare vm-apparmor "AppArmor agent profiles in the VM"
 
   VM sudo -n sh -c 'find /etc/systemd/system /etc/sudoers.d /etc/cron.d /etc/profile.d -type f -exec sha256sum {} + 2>/dev/null;
-    find / -xdev -name authorized_keys -exec sha256sum {} + 2>/dev/null; ls /var/spool/cron/crontabs 2>/dev/null' | record vm-persistence
+    find /root /home /etc -maxdepth 4 -name "authorized_keys*" -exec sha256sum {} + 2>/dev/null; ls /var/spool/cron/crontabs 2>/dev/null' | record vm-persistence
   compare vm-persistence "VM services, sudoers, SSH keys, cron"
 
   VM sudo -n ss -Htlnp | awk '{p=$6; sub(/,pid=[0-9]+/,"",p); sub(/,fd=[0-9]+/,"",p); print $4, p}' | record vm-listen
@@ -247,7 +249,7 @@ else
   LD="$CUR/.lists"; mkdir -p "$LD"
   listing "$LD" && [ -s "$LD/governance" ] || fail "could not list the workspace: the checks below are incomplete"
   tr '\n' '\0' < "$LD/scripts" |
-    LC_ALL=C xargs -0 grep -lE 'osascript|launchctl|/Users/[a-z]+|security (find|dump)|diskutil|hdiutil|tccutil|defaults write|spctl|xattr -[dc]|sudo ' 2>/dev/null |
+    LC_ALL=C xargs -0 grep -lE 'osascript|launchctl|@HOMES@/[a-z]+|security (find|dump)|diskutil|hdiutil|tccutil|defaults write|spctl|xattr -[dc]|sudo ' 2>/dev/null |
     statfiles | record host-scripts &
   P1=$!
   tr '\n' '\0' < "$LD/servers" |

@@ -3,7 +3,7 @@
 **Recommendation: keep one for the first weeks.** The team reviews its own work, and two members can still approve the same mistake. In the team this kit comes from, a change passed two reviews and was merged although it left out something the owner had asked for in plain words, and made a firewall rule weaker. It was found only by somebody outside who held the result next to the owner's own sentence. That is the whole job of this chat. It decides nothing: the architect decides, the lead leads. Stop using it once it finds nothing the team missed.
 
 ## Start it
-In the **owner's** account on the same computer, not the team's. The two accounts need a shared folder: set `OWNER_USER` and a `DROP_DIR` both can reach (for example `/Users/Shared/team` on a Mac, `/srv/team` on Linux) in `team.conf` before `install.sh`, and use the same `team.conf` here.
+In the **owner's** account on the same computer, not the team's. The two accounts need a shared folder: set `OWNER_USER` and a `DROP_DIR` both can reach (for example `/srv/team` on Linux, or a shared folder under the computer's common home folder on a Mac) in `team.conf` before `install.sh`, and use the same `team.conf` here.
 
     system/overseer/start-overseer
 

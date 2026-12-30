@@ -1,5 +1,5 @@
 import collections, glob, hashlib, json, math, os, re, sys, urllib.request
-HERE = os.path.dirname(os.path.abspath(__file__)); URL = os.environ.get("OLLAMA_URL") or ("http://127.0.0.1:@MODEL_PORT@" if HERE.startswith("@TEAM_HOME@/") else "http://172.18.0.12:11434"); MODEL = "qwen2.5:7b-instruct"
+HERE = os.path.dirname(os.path.abspath(__file__)); URL = os.environ.get("OLLAMA_URL") or ("http://127.0.0.1:@MODEL_PORT@" if HERE.startswith("@TEAM_HOME@/") else "http://@AGENTS_NET@.12:11434"); MODEL = "@LOCAL_MODEL@"
 def post(p, b, t=60):
     r = urllib.request.Request(URL + p, json.dumps(b).encode(), {"Content-Type": "application/json"})
     return json.loads(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(r, timeout=t).read())

@@ -1,7 +1,7 @@
-: "${TEAM_SOCK:=@SOCK@}"; : "${EGRESS_PROXY=172.18.0.10:3129}"
+: "${TEAM_SOCK:=@SOCK@}"; : "${EGRESS_PROXY=@AGENTS_NET@.10:3129}"
 D=(@DOCKER@ --host "$TEAM_SOCK")
 "${D[@]}" ps -a --format '{{.Names}}' | grep -qx gw-builder && { echo "gw-builder already exists; caller stops/removes first"; exit 1; }
-"${D[@]}" run -d --init --name gw-builder --label role=api-gateway --label gateway-for=builder --network agents --ip 172.18.0.5 \
+"${D[@]}" run -d --init --name gw-builder --label role=api-gateway --label gateway-for=builder --network agents --ip @AGENTS_NET@.5 \
   --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges=true --read-only \
   --pids-limit 128 --cpus 1 --memory 256m \
   --mount "type=bind,source=$HOME/TeamBox/gateway,target=/gw" \

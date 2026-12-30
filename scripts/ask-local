@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Ask the local model what to do next. Advice only unless you change the setting.
 Usage: ask-local <question...>   (calls ask_command from config/self-training)"""
-import os, subprocess, sys
+import os, shlex, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib_selftrain as L
 
@@ -12,4 +12,4 @@ if not cmd or len(sys.argv) < 2:
 q = " ".join(sys.argv[1:])
 if L.flag(cfg, "ask_local_advice_only"):
     q = "Give advice only, no code. " + q
-sys.exit(subprocess.call(cmd.split() + [q]))
+sys.exit(subprocess.call(shlex.split(cmd) + [q]))

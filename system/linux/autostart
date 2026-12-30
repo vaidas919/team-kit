@@ -1,0 +1,16 @@
+#!/bin/bash
+# Linux and WSL2, by an administrator: starts the team when the computer starts.   sudo system/linux/autostart on|off [TEAM-USER]
+set -eu; U=${2:-team}; F=/etc/systemd/system/team-kit.service
+[ "$(uname -s)" = Linux ] && [ "$(id -u)" = 0 ] || { echo "run it with sudo, on Linux or WSL2"; exit 1; }
+[[ $U =~ ^[a-z][a-z0-9-]{0,30}$ ]] && id "$U" >/dev/null 2>&1 || { echo "no such user: $U"; exit 1; }
+# OOMPolicy: when memory runs out and the local model is ended, the team goes on without it.
+case "${1:-}" in
+  on) H=$(getent passwd "$U" | cut -d: -f6); C=/opt/team/team-ctl
+      [ -x "$C" ] && [ "$(stat -c %u "$C")" = 0 ] || { echo "The start programs are not in /opt/team, or do not belong to root: run install.sh and follow step 8 first."; exit 1; }
+      printf '%s\n' '[Unit]' 'Description=AI team (team-kit)' 'Requires=docker.service' 'After=docker.service network-online.target' 'Wants=network-online.target' '' \
+        '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' 'OOMPolicy=continue' "User=$U" "Environment=HOME=$H" 'Environment=SSH_ORIGINAL_COMMAND=start' "ExecStart=$C" \
+        "ExecStop=/usr/bin/env SSH_ORIGINAL_COMMAND=stop $C" "ExecStop=/usr/bin/timeout 100 /bin/sh -c 'while pgrep -u $U -f /opt/team/[t]eam-start >/dev/null; do sleep 1; done'" 'TimeoutStopSec=120' '' '[Install]' 'WantedBy=multi-user.target' > "$F"
+      systemctl daemon-reload; systemctl enable -q team-kit; echo "The team starts with the computer from now on. Now: system/team start or a restart." ;;
+  off) systemctl disable -q team-kit 2>/dev/null || true; rm -f "$F"; systemctl daemon-reload; echo "The team no longer starts by itself. A running team goes on." ;;
+  *) echo "use: sudo system/linux/autostart on|off [TEAM-USER]"; exit 2 ;;
+esac

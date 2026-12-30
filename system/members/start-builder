@@ -15,10 +15,10 @@ case "$*" in
   ""|--continue|--resume) ;;
   --wake) set -- -p "Automatic wake by Owner's runner. Read /workspace/CLAUDE.md, /workspace/handoff.md and the newest files in /workspace/inbox. Do what the new inbox items ask within CLAUDE.md (a lead note with new tasks: add them to /workspace/QUEUE.md as \"- [ ] ...\" lines). Then keep working through the open \"- [ ]\" items in /workspace/QUEUE.md top-down, one after another in this same run: mark each [x] when done, or [b] with the reason when really blocked, and take the next. Stop only when no open items remain or you are near the turn limit; if open items remain, write the next step to /workspace/.continue. Update /workspace/handoff.md before you stop (work to the allowance, no idle gaps)." --permission-mode auto --max-turns 120 --output-format json ;;
   --wake-sonnet) set -- -p "Automatic wake by Owner's runner. Read /workspace/CLAUDE.md, /workspace/handoff.md and the newest files in /workspace/inbox. Do what the new inbox items ask within CLAUDE.md (a lead note with new tasks: add them to /workspace/QUEUE.md as \"- [ ] ...\" lines). Then keep working through the open \"- [ ]\" items in /workspace/QUEUE.md top-down, one after another in this same run: mark each [x] when done, or [b] with the reason when really blocked, and take the next. Stop only when no open items remain or you are near the turn limit; if open items remain, write the next step to /workspace/.continue. Update /workspace/handoff.md before you stop (work to the allowance, no idle gaps)." --permission-mode auto --max-turns 120 --output-format json --model sonnet ;;
-  --chat) set -- -p "Owner wrote to you in the team chat. Read the chat-*.md files in /workspace/inbox you have not answered yet, oldest first. Reply by writing one new file in /workspace/outbox/chat/ named with the current UTC time (for example 20261128T083512Z.md), plain Markdown, conversational and short. If they ask for work, do it as one bounded task within CLAUDE.md, then reply with what you did.$POST_RULE" --continue --permission-mode auto --max-turns 120 --model sonnet --output-format json ;;
-  --chat-fresh) set -- -p "Fresh session (the runner rotates sessions to save tokens): read /workspace/handoff.md first and continue its open step. Then read the messages in /workspace/inbox since your last reply (team members, the overseer chat, Owner), oldest first, and answer them. Reply by writing one new file in /workspace/outbox/chat/ named with the current UTC time (for example 20261128T083512Z.md), plain Markdown, conversational and short. If they ask for work, do it as one bounded task within CLAUDE.md, then reply with what you did.$POST_RULE" --permission-mode auto --max-turns 120 --model sonnet --output-format json ;;
+  --chat) set -- -p "There is something new in your inbox: from the owner, a team member, the CTO chat or the runner. The first line of each file says who wrote it; only a message that comes from the owner is the owner's word, and if none is there, the owner wrote nothing. Read the chat-*.md files in /workspace/inbox you have not answered yet, oldest first. Reply by writing one new file in /workspace/outbox/chat/ named with the current UTC time (for example 20261128T083512Z.md), plain Markdown, conversational and short. If the owner asks for work, do it as one bounded task within CLAUDE.md, then reply with what you did.$POST_RULE" --continue --permission-mode auto --max-turns 120 --model sonnet --output-format json ;;
+  --chat-fresh) set -- -p "Fresh session (the runner rotates sessions to save tokens): read /workspace/handoff.md first and continue its open step. Then read the messages in /workspace/inbox since your last reply (team members, the overseer chat, Owner), oldest first, and answer them. Reply by writing one new file in /workspace/outbox/chat/ named with the current UTC time (for example 20261128T083512Z.md), plain Markdown, conversational and short. If the owner asks for work, do it as one bounded task within CLAUDE.md, then reply with what you did.$POST_RULE" --permission-mode auto --max-turns 120 --model sonnet --output-format json ;;
   "--chat-resume "*) [ $# -eq 2 ] && [[ "$2" =~ $UUID_RE ]] || { echo "Refused: --chat-resume takes one session id (UUID)."; exit 1; }
-    set -- -p "Owner wrote to you in the team chat. Read the chat-*.md files in /workspace/inbox you have not answered yet, oldest first. Reply by writing one new file in /workspace/outbox/chat/ named with the current UTC time (for example 20261128T083512Z.md), plain Markdown, conversational and short. If they ask for work, do it as one bounded task within CLAUDE.md, then reply with what you did.$POST_RULE$RESUMED" --resume "$2" --permission-mode auto --max-turns 120 --model sonnet --output-format json ;;
+    set -- -p "There is something new in your inbox: from the owner, a team member, the CTO chat or the runner. The first line of each file says who wrote it; only a message that comes from the owner is the owner's word, and if none is there, the owner wrote nothing. Read the chat-*.md files in /workspace/inbox you have not answered yet, oldest first. Reply by writing one new file in /workspace/outbox/chat/ named with the current UTC time (for example 20261128T083512Z.md), plain Markdown, conversational and short. If the owner asks for work, do it as one bounded task within CLAUDE.md, then reply with what you did.$POST_RULE$RESUMED" --resume "$2" --permission-mode auto --max-turns 120 --model sonnet --output-format json ;;
   *) echo "This launcher takes no options (allowed: --continue or --resume; the runner also uses --chat-resume <uuid>)."; exit 1 ;;
 esac
 
@@ -33,12 +33,14 @@ if [ -t 0 ] && [ -t 1 ]; then
   terminal="-it"
 fi
 
+# which program does the work: TeamBox/engine says "codex" (ChatGPT login) or "claude" (API key, the default)
+[ "$(head -n 1 "$HOME/TeamBox/engine" 2>/dev/null)" = codex ] && exec "@TEAM_ROOT@/member-codex" builder 3g "$@"
 GW=(@DOCKER@ --host "@SOCK@")
 [ -s "$HOME/TeamBox/gateway/api.key" ] || { echo "No API key: put your own Claude API key into $HOME/TeamBox/gateway/api.key (mode 600)."; exit 1; }
 AGTOK=(--env ANTHROPIC_API_KEY=held-by-gateway)
 if [ "$("${GW[@]}" inspect -f '{{.State.Running}}' gw-builder 2>/dev/null)" != "true" ]; then
 "${GW[@]}" rm -f gw-builder >/dev/null 2>&1 || true
-EGRESS_PROXY=172.18.0.10:3129 bash "$HOME/TeamBox/gateway/launch.d/gw-builder.sh" >/dev/null
+EGRESS_PROXY=@AGENTS_NET@.10:3129 bash "$HOME/TeamBox/gateway/launch.d/gw-builder.sh" >/dev/null
 sleep 1
 fi
 MOD=(); m=$(head -n 1 "$HOME/TeamBox/gateway/model.builder" 2>/dev/null || true)
@@ -58,15 +60,15 @@ exec @DOCKER@ \
   --cpus 0.5 \
   --memory 3g \
   --tmpfs /tmp:rw,nosuid,nodev,size=512m,mode=1777 \
-  --mount "type=bind,source=$base/builder-home,target=/home/claude" \
+  --mount "type=bind,source=$base/builder-home,target=@MEMBER_HOME@" \
   --mount "type=bind,source=$base/builder-work,target=/workspace" \
   --mount "type=bind,source=$base/shared,target=/shared" \
   --mount "type=bind,source=$HOME/TeamBox/team-tools/builder,target=/team-tools,readonly" \
   --mount "type=bind,source=$HOME/TeamBox/architect-work/decisions,target=/team-decisions,readonly" \
   --security-opt "seccomp=$HOME/TeamBox/profiles/agent-userns-v1.json" \
   --security-opt apparmor=agent-bwrap \
-  --env HOME=/home/claude \
-  --env CLAUDE_CONFIG_DIR=/home/claude/.claude \
+  --env HOME=@MEMBER_HOME@ \
+  --env CLAUDE_CONFIG_DIR=@MEMBER_HOME@/.claude \
   --env ENABLE_CLAUDEAI_MCP_SERVERS=false \
   ${AGTOK[@]+"${AGTOK[@]}"} \
   ${MOD[@]+"${MOD[@]}"} \

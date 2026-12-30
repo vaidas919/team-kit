@@ -1,0 +1,30 @@
+#!/bin/bash
+# Signs the team in to Codex with your own ChatGPT account, or shows the plan and what is used of it (takes nothing from the allowance).
+#   system/codex-login            shows a web address and a code; open it in your browser, on any device
+#   system/codex-login status     plan and used share of each window
+#   system/codex-login out        sign out
+set -eu; S=$(cd "$(dirname "$0")" && pwd); . "${TEAM_CONF:-$S/team.conf}"; . "$S/platform.sh"; L=$TEAM_HOME/TeamBox/codex-login
+[ "$HOME" = "$TEAM_HOME" ] || { echo "Run this in the team's own account."; exit 1; }
+mkdir -p "$L"; chmod 700 "$L"
+if [ -f "$L/lock" ]; then exec 9>>"$L/lock"; perl -e 'open(F, ">&=", 9) or die; exit(flock(F, 6) ? 0 : 1)' || { echo "A member is running with this login. Stop the team first (system/team stop) or wait."; exit 1; }; fi
+P=http://$AGENTS_NET.10:3129; tty=(); [ -t 0 ] && [ -t 1 ] && tty=(-t)
+C(){ docker --host "$SOCK" run --rm --init -i ${tty[@]+"${tty[@]}"} --network agents --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges=true \
+  --mount "type=bind,source=$L,target=/login" --env HOME=/tmp --env CODEX_HOME=/login --env HTTPS_PROXY="$P" --env https_proxy="$P" --entrypoint "$1" local/team-member:v1 "${@:2}"; }
+case "${1:-in}" in
+  in)  C codex login --device-auth; [ -s "$L/auth.json" ] && chmod 600 "$L/auth.json" && echo "Signed in. Members use it when ENGINE=codex in team.conf (then run install.sh again)." ;;
+  out) C codex logout ;;
+  status) tty=(); C python3 -I -c '
+import json, subprocess, sys, time
+p = subprocess.Popen(["codex", "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+def say(**m): p.stdin.write(json.dumps(m) + "\n"); p.stdin.flush()
+def get(i):
+    for l in p.stdout:
+        d = json.loads(l)
+        if d.get("id") == i: return d.get("result") or sys.exit("Codex answered: " + str((d.get("error") or {}).get("message")))
+    sys.exit("Codex gave no answer")
+say(id=1, method="initialize", params={"clientInfo": {"name": "team-kit", "version": "1"}}); get(1); say(method="initialized")
+say(id=2, method="account/rateLimits/read"); r = get(2)["rateLimits"]; p.kill(); print("plan:", r.get("planType"))
+for w in (r.get("primary"), r.get("secondary")):
+    if w: print("%s%% used of the %g-hour window, full again %s UTC" % (w["usedPercent"], w["windowDurationMins"] / 60, time.strftime("%d %b %H:%M", time.gmtime(w["resetsAt"]))))' < /dev/null ;;
+  *) echo "use: codex-login [status | out]"; exit 2 ;;
+esac

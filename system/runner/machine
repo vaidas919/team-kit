@@ -28,10 +28,10 @@ ip addr show dev lo | grep -q ' @HOST_IP@/32 ' || ip addr add @HOST_IP@/32 dev l
 iptables -N DOCKER-USER 2>/dev/null || true; iptables -N TEAM-IN 2>/dev/null || true
 rules(){ # $1: C = are they all there, D = take away, I = put first; the last line ends up on top
   r(){ iptables -$W "$@" 2>/dev/null || [ $W = D ]; }; W=$1
-  r DOCKER-USER -d 192.168.0.0/16 -j DROP && r DOCKER-USER -d 172.16.0.0/12 -j DROP && r DOCKER-USER -d 10.0.0.0/8 -j DROP &&
+  r DOCKER-USER -d @PRIV_C@ -j DROP && r DOCKER-USER -d 172.16.0.0/12 -j DROP && r DOCKER-USER -d 10.0.0.0/8 -j DROP &&
   r DOCKER-USER -d 169.254.0.0/16 -j DROP && r DOCKER-USER -d @HOST_IP@ -j DROP &&
   r DOCKER-USER -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT &&
-  r DOCKER-USER -s 172.18.0.0/16 -d 172.18.0.10 -p tcp --dport 3129 -j ACCEPT &&
+  r DOCKER-USER -s @AGENTS_SUBNET@ -d @AGENTS_NET@.10 -p tcp --dport 3129 -j ACCEPT &&
   # from a container to this computer itself: only the window to the local model; from another computer to that address: nothing
   r TEAM-IN -j DROP && r TEAM-IN -d @HOST_IP@ -p tcp --dport @WINDOW_PORT@ -j ACCEPT && r TEAM-IN -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT &&
   r INPUT -d @HOST_IP@ ! -i lo -j DROP && r INPUT -i docker0 -j TEAM-IN && r INPUT -i br-+ -j TEAM-IN; }

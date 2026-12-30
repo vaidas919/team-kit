@@ -5,6 +5,7 @@ import base64, json, os, re, subprocess, sys, time, urllib.error, urllib.request
 HOME, PORT, SRC, MEMBERS = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
 B = HOME + "/TeamBox"; URL = f"http://127.0.0.1:{PORT}"; KEYS = HOME + "/.team-keys"; os.makedirs(KEYS, mode=0o700, exist_ok=True)
 OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+FG = os.environ["AGENTS_NET"] + ".12"   # where the members reach the code server (set in team.conf)
 def cli(*a):
     p = subprocess.run(["docker", "--host", (os.environ["SOCK"]), "exec", "-u", "git", "forgejo", "forgejo", *a], capture_output=True, text=True)
     return p.returncode, p.stdout.strip(), p.stderr.strip()
@@ -48,6 +49,6 @@ for m in MEMBERS:
     api("PUT", f"/repos/Owner/team-handbook/collaborators/{m}", {"permission": "write"}); h = f"{B}/{m}-home"
     if not os.path.exists(h + "/.forgejo-token"):
         t = api("POST", f"/users/{m}/tokens", {"name": "team", "scopes": ["write:repository"]}, auth=basic(m, PW[m]))
-        keep(h + "/.forgejo-token", t["sha1"]); keep(h + "/.git-credentials", f"http://{m}:{t['sha1']}@172.18.0.12:3000\n")
-        keep(h + "/.gitconfig", f'[credential "http://172.18.0.12:3000"]\n\thelper = store\n\tusername = {m}\n[http "http://172.18.0.12:3000"]\n\tproxy =\n[user]\n\tname = {m}\n\temail = {m}@team.invalid\n')
+        keep(h + "/.forgejo-token", t["sha1"]); keep(h + "/.git-credentials", f"http://{m}:{t['sha1']}@{FG}:3000\n")
+        keep(h + "/.gitconfig", f'[credential "http://{FG}:3000"]\n\thelper = store\n\tusername = {m}\n[http "http://{FG}:3000"]\n\tproxy =\n[user]\n\tname = {m}\n\temail = {m}@team.invalid\n')
 print(f"   Forgejo: Owner and {len(MEMBERS)} members, team-handbook with protected main")

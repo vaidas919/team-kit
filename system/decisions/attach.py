@@ -5,7 +5,7 @@ def rd(p):
     try: return open(p, encoding="utf-8", errors="replace").read()
     except OSError: return ""
 def main():
-    os.environ.setdefault("OLLAMA_URL", "http://172.18.0.12:11434"); sys.dont_write_bytecode = True; t0 = time.time()
+    sys.dont_write_bytecode = True; t0 = time.time()
     sp = importlib.util.spec_from_file_location("store", D + "/store.py"); st = importlib.util.module_from_spec(sp); sp.loader.exec_module(st); post = st.post; st.post = lambda p, b, t=8: post(p, b, 8)
     age = lambda p: os.path.getmtime(p); last = max([age(p) for p in glob.glob(W + "/outbox/chat/*.md")] or [0]); now = time.time()
     M = []
@@ -22,6 +22,7 @@ def main():
         with open(W + "/.decisions.log", "a") as f: f.write(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime()), "s": round(time.time() - t0, 1), "msgs": [t[:120] for t, _ in M], "ids": [c["id"] for c in got]}, ensure_ascii=False) + "\n")
     except OSError: pass
 import subprocess
+os.environ.setdefault("OLLAMA_URL", "http://@AGENTS_NET@.12:11434"); os.environ.setdefault("BRIEF_MEM", "http://@AGENTS_NET@.30:8090")   # for the start page too
 T0 = time.time(); who = re.sub(r"[^a-z]", "", os.environ.get("ANTHROPIC_BASE_URL", "").rstrip("/").rsplit("/", 1)[-1])[:20] or "member"; pg = None
 try: pg = subprocess.Popen([sys.executable, "-I", D + "/brief-member.py", who], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 except Exception: pass
