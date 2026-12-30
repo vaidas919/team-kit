@@ -48,7 +48,7 @@ notes-lead|tar|'"$CW"'/lead-work|notes
 notes-architect|tar|'"$CW"'/architect-work|notes
 chat|chat|@DROP_DIR@/team-chat-mirror|messages.jsonl'
 
-EXCL=(--exclude=.git --exclude=__pycache__ --exclude=node_modules --exclude=.claude --exclude=.ssh --exclude=memory-feed.log --exclude='*.sqlite' --exclude='*.token')
+EXCL=(--exclude=.git --exclude=__pycache__ --exclude=node_modules --exclude=.claude --exclude=.ssh --exclude=memory-feed.log --exclude=team-start.log --exclude=local-model-use.json --exclude='*.sqlite' --exclude='*.token')
 
 PREP(){ # $1 = args for memory.py (prep NAME | chat)
   D run --rm -i --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
@@ -57,7 +57,7 @@ PREP(){ # $1 = args for memory.py (prep NAME | chat)
     --entrypoint python3 "$PIMG" -I /prog/memory.py $1
 }
 LIST(){ # $1=dir $2=sub: files the tar would carry (same excludes as EXCL); NUL separated
-  ( cd "$1" && find $2 -type f ! -name memory-feed.log ! -name '*.sqlite' ! -name '*.token' \
+  ( cd "$1" && find $2 -type f ! -name memory-feed.log ! -name team-start.log ! -name local-model-use.json ! -name '*.sqlite' ! -name '*.token' \
       ! -path '*/.git/*' ! -path '*/__pycache__/*' ! -path '*/node_modules/*' ! -path '*/.claude/*' ! -path '*/.ssh/*' -print0 2>/dev/null )
 }
 HASH(){ # names, sizes, mtimes of the carried files (not contents); prints nothing if there are none or stat fails
@@ -96,12 +96,14 @@ while IFS='|' read -r name kind dir sub; do
     BACKED=1
   fi
   if [ "$kind" = tar ] || [ "$kind" = files ]; then
-    tar -C "$dir" "${EXCL[@]}" -cf - $sub | PREP "prep $name" >/dev/null 2>"$DC/err"; rc=$?
+    tar -C "$dir" "${EXCL[@]}" -cf - $sub | PREP "prep $name" >/dev/null 2>"$DC/err"; ps=("${PIPESTATUS[@]}"); rc=${ps[1]}
+    # GNU tar says 1 when a file changed while it was read. The rest is in; the next feed takes the newer file.
+    [ "$rc" != 0 ] || [ "${ps[0]}" = 0 ] || { [ "${ps[0]}" = 1 ] && [ "$(uname -s)" = Linux ]; } || rc=${ps[0]}
   else
     PREP chat < "$dir/$sub" >/dev/null 2>"$DC/err"; rc=$?
   fi
   if [ "$rc" = 0 ]; then echo "$h" > "$STATE/$name"; FED=$((FED+1)); say "$name: ok files=$files"
-  else say "$name: fail rc=$rc"; FAILS=$((FAILS+1)); fi
+  else say "$name: fail rc=$rc $(tail -n 1 "$DC/err" 2>/dev/null | cut -c1-200)"; FAILS=$((FAILS+1)); fi
 done <<< "$SOURCES"
 
 say "sources.tsv lines=$(D run --rm --network none --user "$(id -u):$(id -g)" --mount type=bind,source=$MD/record,target=/mem,readonly --entrypoint wc "$PIMG" -l /mem/sources.tsv 2>/dev/null | cut -d' ' -f1)"

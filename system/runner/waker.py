@@ -61,7 +61,7 @@ def mirdir():
         st = os.lstat(MIR)
         if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid(): return None
         fd = os.open(MIR, DFL)
-        try: os.fchown(fd, -1, 20); os.fchmod(fd, 0o750)
+        try: os.fchown(fd, -1, 20 if sys.platform == "darwin" else os.getgid()); os.fchmod(fd, 0o750)   # 20: the group all Mac accounts share
         except OSError: os.close(fd); return None
         return fd
     except OSError: return None
