@@ -13,6 +13,10 @@ VM_DISK_GB=30
 CLAUDE_CODE_VERSION=2.1.358     # the version this was tested with
 CODEX_VERSION=0.180.0            # the version this was tested with
 ENGINE=claude                    # which program the members run: claude (your own API key) or codex (your own ChatGPT login; members take turns)
+# Codex models by role (ENGINE=codex). Empty = Codex's default, which is its newest and most expensive model.
+# Name a cheaper one from your plan's list (in Codex: /model) for roles that mostly read, route and decide.
+CODEX_MODEL_WRITERS=             # builder, maker, reviewer: they write and check code; a fast coding model
+CODEX_MODEL_LEADERS=             # lead, architect: they read, route and decide; a fast, affordable model
 LOCAL_MODEL=qwen2.5:7b-instruct  # with 8 GB memory or an older processor: qwen2.5:1.5b-instruct (weaker answers)
 LOCAL_CTX=8192                   # how much the local model reads at once; with little memory (a VM of 4 GB) 2048, so it stays loaded
 LOCAL_KEEP=30m                   # how long the model stays loaded after a question; loading again is slow on an older computer

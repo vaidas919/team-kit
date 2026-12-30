@@ -15,6 +15,8 @@ case "$OS/$(uname -m)" in mac/arm64|linux/x86_64|linux/aarch64) ;; *) die "this 
 [ "$(id -u)" != 0 ] || die "run it as the team's own account, not as root"
 [ "$HOME" = "$TEAM_HOME" ] || die "TEAM_HOME in team.conf is not the home of this account"
 for v in "$TEAM_HOME" "$TEAM_ROOT" "$DROP_DIR"; do [[ $v =~ ^/[A-Za-z0-9._/-]+$ ]] || die "a folder in team.conf has a space or an odd sign: $v"; done
+for m in builder maker reviewer lead architect; do case $m in lead|architect) v=${CODEX_MODEL_LEADERS:-};; *) v=${CODEX_MODEL_WRITERS:-};; esac
+  [ -z "$v" ] || [[ $v =~ ^[a-z0-9.-]+$ ]] || die "a Codex model name in team.conf is wrong: $v"; done
 LOCAL_CTX=${LOCAL_CTX:-8192}; LOCAL_KEEP=${LOCAL_KEEP:-30m}; export LOCAL_MODEL LOCAL_CTX
 [[ $LOCAL_KEEP =~ ^[0-9]+[smh]$ ]] || die "LOCAL_KEEP in team.conf is wrong: $LOCAL_KEEP"
 for v in "$LOCAL_CTX" "$CHAT_PORT" "$FORGE_PORT" "$WINDOW_PORT" "$MODEL_PORT" "$VM_CPUS" "$VM_MEMORY_GB" "$VM_DISK_GB"; do [[ $v =~ ^[0-9]+$ ]] || die "a number in team.conf is wrong: $v"; done
@@ -35,6 +37,8 @@ render(){ # file -> stdout, settings filled in
 put(){ mkdir -p "$(dirname "$2")"; render "$1" > "$2.new"; chmod "${3:-644}" "$2.new"; mv -f "$2.new" "$2"; }
 tree(){ (cd "$1"; find . -type f) | while read -r f; do put "$1/$f" "$2/$f" "${3:-644}"; done; }
 mkdir -p "$B"/{shared/knowledge,shared/rules,shared/mac-jobs,chat-host/{data,secret},memory/{models,prog,record/src,idx/tmp,feed-state,logs},gateway/state,egress,team-tools,drop} "$TEAM_HOME/bin" "$DROP_DIR"/{undelivered,team-chat-mirror}
+for m in builder maker reviewer lead architect; do case $m in lead|architect) v=${CODEX_MODEL_LEADERS:-};; *) v=${CODEX_MODEL_WRITERS:-};; esac   # a model set in team.conf wins; empty leaves any file in place
+  [ -z "$v" ] || echo "$v" > "$B/codex-model.$m"; done
 if [ "$OWNER_USER" = "$U" ]; then mkdir -p "$DROP_DIR/to-team"; elif [ ! -d "$DROP_DIR/to-team" ]; then echo "   messages from the account $OWNER_USER need their own folder. An administrator runs: sudo install -d -o $OWNER_USER -m 755 $DROP_DIR/to-team"; fi
 chmod 700 "$B" "$B/memory" "$B/gateway" "$B/chat-host/secret"
 tree profiles "$B/profiles"; tree egress "$B/egress"
