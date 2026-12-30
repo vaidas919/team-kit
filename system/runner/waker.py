@@ -844,6 +844,9 @@ def tasks():
     if b is None:
         if S["taskcopy"] != "unreadable": S["taskcopy"] = "unreadable"; say("TASKS.md is missing, a link or larger than 1 MB: treated as empty")
         return []
+    if len(b) > TASKCAP and S.get("taskbig") != time.strftime("%Y-%m-%d"):   # every member reads this list at every start
+        S["taskbig"] = time.strftime("%Y-%m-%d"); say(f"TASKS.md is {len(b) // 1024} KB")
+        note("architect", f"TASKS.md is {len(b) // 1024} KB and every member reads it at every start. Move done lines to TASKS-done.md and keep only open lines, each with its newest fact; it should stay under {TASKCAP // 1024} KB.")
     sd = opendir(SHARED, ".")
     if sd is not None:
         try:
@@ -862,6 +865,7 @@ def tasks():
     return op
 # Open lines that wait (on hold, blocked, waiting for someone, or with someone outside the team) are not work the team can do now.
 WAITS = re.compile(r"(?i)\b(?:on hold|hold|held|blocked|waiting|waits for|parked)\b|\|\s*with:[^|]*\b(?:owner|cto|overseer)\b")
+TASKCAP = 12000
 WAKEFILE = HOME + "/TeamBox/wake-limit"; WAKEDEF = 60
 def wakecap():
     """Wakes per day the team may cause itself (all members together), from TeamBox/wake-limit (first number); Owner, the door and the overseer chat always wake."""

@@ -17,4 +17,4 @@
 - An install job needs a team-handbook request with two approvals from members who did not open it; the door checks this itself.
 - /shared is read-only for you: hand files over in your reply or in a request.
 - Every run: read START.md, do one job, write one reply, update START.md, move answered messages to inbox/done, `touch /workspace/.task-done`.
-- The task list is yours to keep: /workspace/TASKS.md. The runner copies it to /shared/TASKS.md for everybody.
+- The task list is yours to keep: /workspace/TASKS.md. The runner copies it to /shared/TASKS.md for everybody. Every member reads it at every start, so keep it short: only open lines, each with its newest checked fact; done lines go to TASKS-done.md. A line that says something is blocked carries the command and the time it was last checked.
