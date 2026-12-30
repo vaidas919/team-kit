@@ -720,11 +720,12 @@ def judge(kind, f, x, t):
     if kind == "self" and promised(t): return "yes"
     text = about(t, x) if kind == "ho" else (t if len(t) < 2600 else t[:600] + "\n...\n" + t[-1900:])
     q = f"What is {x} asked to do now (job), and must {x} be woken now?" if kind == "ho" else f"What will {f} do next (job), and must {f} be woken now to do it?"
-    b = {"model": JM, "stream": False, "keep_alive": "2m", "options": {"temperature": 0, "num_ctx": CTXS[JM], "num_predict": 90},
+    b = {"model": JM, "stream": False, "keep_alive": "20m", "options": {"temperature": 0, "num_ctx": CTXS[JM], "num_predict": 90},
          "format": {"type": "object", "properties": {"job": {"type": "string", "maxLength": 110}, "wake": {"type": "string", "enum": ["yes", "no"]}}, "required": ["job", "wake"]},
          "messages": [{"role": "system", "content": (ASKHO if kind == "ho" else ASKSELF).format(f=f, x=x)}, {"role": "user", "content": text + "\n\n" + q}]}
     rq = urllib.request.Request(f"http://127.0.0.1:{LMP}/api/chat", json.dumps(b).encode(), {"Content-Type": "application/json"})
-    with WAY, urllib.request.build_opener(urllib.request.ProxyHandler({})).open(rq, timeout=60) as h: d = json.loads(h.read(1 << 20))
+    # a small or older computer needs more than a minute when the model is loaded or busy; the plain rule only follows a real failure
+    with WAY, urllib.request.build_opener(urllib.request.ProxyHandler({})).open(rq, timeout=180) as h: d = json.loads(h.read(1 << 20))
     mt = re.search(r'"wake"\s*:\s*"(yes|no)"', str(d["message"]["content"]))
     return mt.group(1) if mt else None
 def judging():
