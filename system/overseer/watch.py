@@ -8,7 +8,7 @@ P, L, S = "@DROP_DIR@/team-chat-mirror/messages.jsonl", "@DROP_DIR@/team-chat-mi
 WORDS = "@WORK@/notes/watch-words.txt"
 KEY = re.compile(r"(?i)blocked|stuck|refused|fault|failed|error|installed|merged|done|decid|waiting for the owner")
 def asks():
-    w = ["for owner:", "overseer", "@owner"]
+    w = ["for owner:", "overseer", "@owner", "site needed:"]
     try: w += [x.strip() for x in open(WORDS, errors="replace") if x.strip() and not x.startswith("#")]
     except OSError: pass
     return re.compile("|".join(re.escape(x) for x in w), re.I)

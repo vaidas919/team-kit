@@ -31,9 +31,15 @@ def agent_of(ip):
             return p[1]
     return ip
 
+def task_sites():
+    # allowlist.d/<task>.txt: the sites one task needs, opened by the owner or the overseer and removed when the task is done
+    try: names = sorted(n for n in os.listdir(os.path.join(CFG, "allowlist.d")) if n.endswith(".txt") and not n.startswith("."))
+    except OSError: return []
+    return [l for n in names for l in read_lines(os.path.join("allowlist.d", n))]
+
 def allowed(host, port, method="GET"):
     host = host.lower().rstrip(".")
-    for l in read_lines("allowlist.txt"):
+    for l in read_lines("allowlist.txt") + task_sites():
         l, *tags = l.split()
         if method == "POST" and "post" not in tags: continue
         h, _, p = l.partition(":")

@@ -90,6 +90,7 @@ The programs only know roles: architect, lead, reviewer, builder, maker. What yo
 - `gateway/caps.json`: calls per hour for each member.
 - `gateway/model.<member>`: which model a member uses, e.g. `claude-haiku-5-5` for the cheap one.
 - `egress/cfg/allowlist.txt`: the sites members can reach (the two OpenAI addresses in it are for Codex; without Codex you can take them out). Everything else is closed.
+- `egress/cfg/allowlist.d/<task>.txt`: the sites one task needs, one `HOST:443` a line. A member asks with `Site needed: HOST | task: NAME | why`; the owner or the overseer adds the file, and removes it when the task is done. The proxy reads both on every request.
 
 ## What is in the folders
 `vm/` virtual machine and firewall (Mac), `linux/` the one-time preparation of Linux and WSL2, `platform.sh` what differs between the systems, `images/` the member image, `profiles/` container restrictions, `gateway/` key holder and spending limits, `egress/` way out,
