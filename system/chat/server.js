@@ -271,6 +271,10 @@ if (fs.existsSync(VIEWER_PASSWORD_FILE)) {
   if (vpw.length < 12) { console.error('FATAL: viewer password is shorter than 12 characters'); process.exit(2); }
   VIEWER_HASH = crypto.createHash('sha256').update(vpw, 'utf8').digest();
 }
+// The owner may sign in with a name of their own as well as 'owner': one line in data/login-name.
+let LOGIN = '';
+try { LOGIN = fs.readFileSync(path.join(DATA_DIR, 'login-name'), 'utf8').trim(); } catch { /* not set */ }
+if (!/^[A-Za-z0-9._-]{1,40}$/.test(LOGIN) || LOGIN === 'viewer') LOGIN = '';
 let PW_HASH;
 try {
   PW_HASH = loadPasswordHash();
@@ -1426,7 +1430,7 @@ function checkAuth(req) {
   const got = crypto.createHash('sha256').update(dec.slice(i + 1), 'utf8').digest();
   const adminOk = crypto.timingSafeEqual(got, PW_HASH);
   const viewerOk = VIEWER_HASH ? crypto.timingSafeEqual(got, VIEWER_HASH) : false;
-  if (adminOk && user === USER) return 'admin';
+  if (adminOk && (user === USER || (LOGIN && user === LOGIN))) return 'admin';
   if (viewerOk && user === 'viewer') return 'viewer';
   return null;
 }

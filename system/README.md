@@ -48,7 +48,7 @@ Then:
     ./team start        # and: ./team status, ./team stop
     ./check.sh          # looks at every piece, changes nothing
 
-Open the chat on http://127.0.0.1:7800. Its password is in `~/TeamBox/chat-host/secret/password`; the code server logins are in `~/.team-keys/`. All of them are made fresh on your machine.
+Open the chat on http://127.0.0.1:7800. The user name is `owner` (a name of your own works too: write it into `~/TeamBox/chat-host/data/login-name` and restart the chat). Its password is in `~/TeamBox/chat-host/secret/password`; the code server logins are in `~/.team-keys/`. All of them are made fresh on your machine.
 After a restart of the computer run `./team start` again; it sets the firewall before any member starts. On Linux and WSL2 an administrator can make that automatic: `sudo team-kit/system/linux/autostart on` (needs the start programs of step 8).
 Running `install.sh` again repairs what is missing and keeps your data.
 
