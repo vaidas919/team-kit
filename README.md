@@ -2,6 +2,8 @@
 
 Run several headless AI agents as a small team in plain text files: roles, an inbox, a merge gate, a decision lookup, a notes index, and an optional local-model self-training loop.
 
+Made for ordinary computers: no graphics card, no new machine. It runs on an old laptop, with the local model on the processor, and it is built to waste as little as possible: no empty wake-ups, one review round, small models for sorting and drafts, and paid engine time only for real work. On little memory, set `LOCAL_MODEL`, `LOCAL_CTX` and `LOCAL_KEEP` in team.conf so the model stays loaded.
+
 You are responsible for your own supplier's terms. This kit does not say what they allow. Check yours.
 
 Put your Claude API key in your own environment only, never in this repo.
