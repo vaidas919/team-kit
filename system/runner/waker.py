@@ -768,6 +768,7 @@ def answers():
             S["queue"][x].append({"ref": j["ref"], "ts": j["ts"], "src": f}); say(f"driver: {f} -> {x}: there is work to start, woken")
         elif ans == "yes" and x not in run and not S["queue"][x]:
             if S["pnudge"].get(x) == wsig(x): say(f"driver: {x} was nudged for a promise and nothing of {x} changed since; not nudged again"); continue
+            if S["runsig"].get(x) == wsig(x): say(f"driver: {x} announced a next step but its run changed no file of its own; not woken for it"); continue
             S["pnudge"][x] = wsig(x)
             nudge(x, "In your last reply you said what you will do next. Do it now and report the result."); say(f"driver: {x} announced a next step, woken to do it")
 def resetat(a, since):
@@ -858,6 +859,23 @@ def tasks():
     if 0 <= len(op) < S["openmin"]: newchain()
     if S["openmin"] < 0 or len(op) < S["openmin"]: S["openmin"] = len(op)
     return op
+# Open lines that wait (on hold, blocked, waiting for someone, or with someone outside the team) are not work the team can do now.
+WAITS = re.compile(r"(?i)\b(?:on hold|hold|held|blocked|waiting|waits for|parked)\b|\|\s*with:[^|]*\b(?:owner|cto|overseer)\b")
+WAKEFILE = HOME + "/TeamBox/wake-limit"; WAKEDEF = 60
+def wakecap():
+    """Wakes per day the team may cause itself (all members together), from TeamBox/wake-limit (first number); Owner, the door and the overseer chat always wake."""
+    try: return max(0, int(re.findall(r"\d+", open(WAKEFILE).read())[0]))
+    except (OSError, IndexError, ValueError): return WAKEDEF
+def own(a): return any(e.get("src") in ("owner", "door", "cto") for e in S["queue"][a])
+def overcap(a):
+    """True if a's waiting work is only the team's own and today's wakes of the team's own making are used up."""
+    d = time.strftime("%Y-%m-%d")
+    if S.get("wakeday") != d: S["wakeday"] = d; S["wakes"] = 0; S["captold"] = False
+    if own(a) or S["wakes"] < wakecap(): return False
+    if not S.get("captold"):
+        S["captold"] = True; say(f"daily limit: {S['wakes']} wakes caused by the team itself today; the rest wait until tomorrow or until Owner writes")
+        note("architect" if "architect" in WS else LEAD, f"The team has used today's {wakecap()} wakes of its own making. Work the team hands itself waits until tomorrow; a message from Owner still wakes whoever it is for. The number is in TeamBox/wake-limit.")
+    return True
 TALKFREE = 3
 QUIETSTEP = 60
 PAUSE = re.compile(r"(?i)^\W*(?:@(?:all|team|everyone|lead|architect)\W+)*(?:(?:please|ok|okay|everyone|everybody|all|team|now)\W+)*(?:pause|stop)(?:\W+(?:all|everything|everyone|everybody|work|working|tasks?|the|team|now|please|for|today|tonight))*[\s.!,]*$")
@@ -887,7 +905,7 @@ def quietcheck():
     if time.time() - quiet0 < 2 or "architect" not in WS: return False
     if time.time() < S.get("quietat", 0) and not S["intake"]: return False
     quiet0 = -1.0
-    op = [l for l in tasks() if not re.search(r"\|\s*with:\s*(?:owner|cto|nobody)\b(?!\s*(?:and|or|[,+&/])\s*@?(?:" + "|".join(WS) + r"|lead)\b)", l, re.I)]
+    op = [l for l in tasks() if not re.search(r"\|\s*with:\s*(?:owner|cto|nobody)\b(?!\s*(?:and|or|[,+&/])\s*@?(?:" + "|".join(WS) + r"|lead)\b)", l, re.I) and not WAITS.search(l)]
     if not op and not S["intake"]: quiet0 = 0.0; return False
     if S["held"].get("architect") and not (op and leadup()): quiet0 = 0.0; return False
     sg = fsig(); f = S.get("spoke", ""); f = f if f in LT else ""
@@ -1013,7 +1031,7 @@ first = S is None or not S.get("seen")
 if first: S = {}
 for k, v in (("seen", []), ("queue", {}), ("open", {}), ("held", {}), ("sent", {}), ("lastreply", {}), ("flagged", []), ("loop", {}), ("loopnoted", []), ("fsig", ""), ("irday", {}), ("rotate", {}), ("irtimes", []), ("irflood", False)):
     if not isinstance(S.get(k), type(v)): S[k] = v
-for k, v in (("heldtil", {}), ("crash", {}), ("quiet", ""), ("quiettold", ""), ("intake", False), ("taskcopy", ""), ("quietn", 0), ("asks", []), ("chain", {}), ("slowtold", []), ("openmin", -1), ("broken", []), ("quietat", 0.0), ("quietwait", 0), ("quietslow", 0), ("lmpid", 0), ("pnudge", {}), ("tasksig", "")):
+for k, v in (("heldtil", {}), ("crash", {}), ("quiet", ""), ("quiettold", ""), ("intake", False), ("taskcopy", ""), ("quietn", 0), ("asks", []), ("chain", {}), ("slowtold", []), ("openmin", -1), ("broken", []), ("quietat", 0.0), ("quietwait", 0), ("quietslow", 0), ("lmpid", 0), ("pnudge", {}), ("tasksig", ""), ("runsig", {}), ("wakes", 0), ("wakeday", ""), ("captold", False)):
     if not isinstance(S.get(k), type(v)): S[k] = v
 S["asks"] = [j for j in S["asks"] if isinstance(j, dict) and j.get("kind") in ("ho", "self") and j.get("f") in WS and j.get("x") in WS and "text" in j]
 for j in S["asks"]: ASKED += 1; JQ.put(j)
@@ -1257,7 +1275,8 @@ try:
                                                    "text": f"{a} ended its run without a reply (no new file in its outbox/chat). See what it needs and hand the work on."}, "runner")
                 if S["queue"][a] and a not in run and S["held"].get(a): skip(a, "held")
                 elif S["queue"][a] and a not in run and time.time() - last.get(a, 0) < cool(a): skip(a, "cooldown")
-                if S["queue"][a] and a not in run and not S["held"].get(a) and time.time() - last.get(a, 0) >= cool(a) and not oneonly() and not paced(a):
+                elif S["queue"][a] and a not in run and overcap(a): skip(a, "daily limit")
+                if S["queue"][a] and a not in run and not S["held"].get(a) and time.time() - last.get(a, 0) >= cool(a) and not oneonly() and not paced(a) and not overcap(a):
                     L = HOME + "/bin/" + LAUNCH[a]
                     try:
                         bd = os.open(HOME + "/bin", DFL)
@@ -1279,6 +1298,8 @@ try:
                     mode[a] = md
                     os.makedirs(TMPD, mode=0o700, exist_ok=True); proc = subprocess.Popen([L, md], cwd=HOME, env=ENV, stdin=subprocess.DEVNULL,
                                             stdout=open(lp, "wb"), stderr=subprocess.STDOUT, start_new_session=True)
+                    if not own(a): S["wakes"] = S.get("wakes", 0) + 1
+                    S["runsig"][a] = wsig(a)
                     now = time.time(); last[a] = now; c = S["chain"].setdefault(a, [0, now]); c[0] += 1; c[1] = now
                     for e in S["queue"][a]: e["at"] = now
                     S["open"][a] += S["queue"][a]; S["queue"][a] = []

@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+# Checks the runner's wake rules that save runs: tasks that wait do not wake the lead, and the daily limit on wakes the team causes itself.
+import os, re, sys, tempfile, time
+src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "system", "runner", "waker.py")).read()
+block = src[src.index("# Open lines that wait"):src.index("TALKFREE = 3")]
+d = tempfile.mkdtemp(); notes = []
+g = {"re": re, "time": time, "HOME": d, "WS": {"architect": 1, "lead": 1, "builder": 1}, "LEAD": "lead",
+     "S": {"queue": {"builder": []}}, "say": lambda s: None, "note": lambda a, t: notes.append(a)}
+exec(block.replace("@TEAM_HOME@", d), g)
+fail = 0
+def check(what, got, want):
+    global fail
+    if got != want: fail = 1; print("FAIL", what, "got", got, "want", want)
+W = g["WAITS"]
+check("held task waits", bool(W.search("- [ ] Lessons job | why: x | with: architect | left: keep #149 on hold")), True)
+check("blocked task waits", bool(W.search("- [ ] deploy | with: builder | left: blocked on the key")), True)
+check("task with the overseer waits", bool(W.search("- [ ] live checks | why: x | with: cto (Mac overseer) | left: y")), True)
+check("normal task is work", bool(W.search("- [ ] new plugin | why: feature | with: builder | left: open the pull request")), False)
+check("'threshold' is not 'hold'", bool(W.search("- [ ] price threshold | with: builder | left: set it")), False)
+S = g["S"]; S["queue"]["builder"] = [{"src": "lead"}]
+check("no limit file: 60 a day", g["wakecap"](), 60)
+os.makedirs(os.path.join(d, "TeamBox"), exist_ok=True)
+open(os.path.join(d, "TeamBox", "wake-limit"), "w").write("2 wakes a day\n")
+check("limit file read", g["wakecap"](), 2)
+check("first wake allowed", g["overcap"]("builder"), False)
+S["wakes"] = 2
+check("over the limit: team's own work waits", g["overcap"]("builder"), True)
+check("told once", notes, ["architect"])
+S["queue"]["builder"] = [{"src": "owner"}]
+check("Owner's message still wakes", g["overcap"]("builder"), False)
+S["wakeday"] = "2000-01-01"; S["queue"]["builder"] = [{"src": "lead"}]
+check("new day starts at 0", g["overcap"]("builder"), False)
+print("FAIL" if fail else "PASS", "wake rules"); sys.exit(fail)

@@ -49,7 +49,7 @@ How it fits together:
 - Container: set `KIT_USE_DOCKER=yes` and `KIT_IMAGE=<image with claude installed>` to run each session in a container (only the kit folder is mounted). Without it the session runs directly on your machine.
 - `scripts/merge-gate examples/status.json` says PASS or why not.
 - `scripts/decision-find examples/decisions.json` (situation on stdin) and `scripts/history-index` look things up before you ask again.
-- `scripts/grep-gate <folder>` finds keys, personal paths and email addresses. Run it before you train or publish. `tests/test-build-dataset`, `tests/test-kit` and `tests/test-codex` check the scripts.
+- `scripts/grep-gate <folder>` finds keys, personal paths and email addresses. Run it before you train or publish. `tests/test-build-dataset`, `tests/test-kit`, `tests/test-codex` and `tests/test-wake-rules` check the scripts.
 - Self-training (optional): `mkdir -p data && cp examples/records.jsonl data/records.jsonl`, then see `docs/SELF-TRAINING.md`. Supplier text is off by default. `feed-finished-work` writes to `data/records.jsonl`, never into `examples/`.
 
 Your training data stays out of git (`.gitignore`). Do not publish it.
