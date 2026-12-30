@@ -13,7 +13,7 @@ for v in "$HOME" "$DROP_DIR"; do [[ $v =~ ^/[A-Za-z0-9._/-]+$ ]] || die "a folde
 command -v claude >/dev/null || die "the claude command (Claude Code) is missing"
 T=$HOME/.team-overseer; W=$HOME/TeamOverseer          # T = its programs and limits, W = the only folder the chat can write in
 mkdir -p "$T" "$W/out" "$W/notes"; chmod 700 "$T" "$W"
-for f in deliver.py watch.py prompt.md settings.json; do sed -e "s#@DROP_DIR@#$DROP_DIR#g" -e "s#@TOOLS@#$T#g" -e "s#@WORK@#$W#g" -e "s#@FORGE_PORT@#$FORGE_PORT#g" "$S/$f" > "$T/$f.new"; mv -f "$T/$f.new" "$T/$f"; done
+for f in deliver.py watch.py digest.py prompt.md settings.json; do sed -e "s#@DROP_DIR@#$DROP_DIR#g" -e "s#@TOOLS@#$T#g" -e "s#@WORK@#$W#g" -e "s#@FORGE_PORT@#$FORGE_PORT#g" "$S/$f" > "$T/$f.new"; mv -f "$T/$f.new" "$T/$f"; done
 [ -f "$W/notes/HANDOVER.md" ] || printf '# Handover\nWhat the owner asked for (word for word), what was checked, what is open.\n' > "$W/notes/HANDOVER.md"
 echo "programs and limits: $T"; echo "its own folder:      $W"; [ "${1:-}" = files ] && exit 0
 cd "$W"; exec env -i HOME="$HOME" USER="$(id -un)" LOGNAME="$(id -un)" PATH="$PATH" SHELL="${SHELL:-/bin/bash}" TERM="${TERM:-xterm-256color}" LANG="${LANG:-en_US.UTF-8}" TMPDIR="${TMPDIR:-/tmp}" ${ANTHROPIC_API_KEY:+ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY"} claude --setting-sources "" --settings "$T/settings.json" --strict-mcp-config --append-system-prompt "$(cat "$T/prompt.md")"

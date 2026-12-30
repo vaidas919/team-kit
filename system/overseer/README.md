@@ -22,3 +22,5 @@ It needs Claude Code (`claude`) with your own login or key, and costs what a cha
 The limits are in `settings.json`, what the chat is told in [prompt.md](prompt.md), the delivery in `deliver.py`. They are copied to `~/.team-overseer`, which the chat cannot change.
 
 Good to know: the limits stop mistakes; they are not a wall against somebody who wants to break out. The chat runs in your own account, and what it reads goes to the model's supplier like in any chat; it can also send it to the team as a note. For a harder wall give it its own account and set `OWNER_USER` to that one; then your account and its files are out of reach. Private code in the code server stays closed to it; show it a file by saving it in its folder.
+
+`digest.py` gives the chat a short digest every half hour: messages since the last one, words that hint at a stall, a claimed block, a second OK or side work, and what the runner spent (runs, errors, usage limits, empty wakes). The chat reads the marked messages and steps in only where the work stalls or drifts.
