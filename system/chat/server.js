@@ -127,7 +127,7 @@ const IMAGE_PATH_RE = /^\/images\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 const LOCAL_ON = process.env.LOCAL_ANSWERS !== 'off';
 const OLLAMA_URL = process.env.OLLAMA_URL || 'http://@HOST_IP@:@WINDOW_PORT@';
 const LOCAL_MODEL = process.env.LOCAL_MODEL || '@LOCAL_MODEL@';
-const KEEP_ALIVE = process.env.LOCAL_KEEP_ALIVE || '10m';
+const KEEP_ALIVE = process.env.LOCAL_KEEP_ALIVE || '@LOCAL_KEEP@';
 const EMBED_MODEL = 'nomic-embed-text';
 const RECALL_INDEX = process.env.RECALL_INDEX || path.join(__dirname, 'recall-index.jsonl');
 

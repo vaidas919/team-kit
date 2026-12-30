@@ -54,7 +54,7 @@ def main(member):
         if len(top) > 2 and left > 3:
             try:
                 lst = "\n\n".join(f"[{n + 1}] ({P[i][0]}) {cut(P[i][1], 220)}" for n, i in enumerate(top))
-                a = ask(URL + "/api/chat", {"model": "@LOCAL_MODEL@", "stream": False, "keep_alive": "10m", "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 60},
+                a = ask(URL + "/api/chat", {"model": "@LOCAL_MODEL@", "stream": False, "keep_alive": "@LOCAL_KEEP@", "options": {"temperature": 0, "num_ctx": @LOCAL_CTX@, "num_predict": 60},
                     "format": {"type": "object", "properties": {"numbers": {"type": "array", "items": {"type": "integer"}, "maxItems": 3}}, "required": ["numbers"]},
                     "messages": [{"role": "system", "content": "You choose notes for an assistant who must answer a message. Give the numbers of the notes needed to answer it, most useful first, at most 3. Prefer what Owner said themselves and what is newest. Reply as JSON {\"numbers\": [...]}"},
                                  {"role": "user", "content": f"Message:\n{cut(q, 700)}\n\nNotes:\n{lst[:12000]}"}]}, min(MODEL_MAX, left))

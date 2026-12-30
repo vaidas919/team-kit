@@ -5,7 +5,7 @@
 set -eu; export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin; cd "$(dirname "$0")"
 export OLLAMA_HOST=127.0.0.1:${1:?port of the local model}; : "${LOCAL_MODEL:=qwen2.5:7b-instruct}"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 while IFS='|' read -r role what; do
-  { echo "FROM $LOCAL_MODEL"; echo "PARAMETER num_ctx 8192"; echo "PARAMETER temperature 0.3"; printf 'SYSTEM """'; sed -e "s/@ROLE@/$role/g" -e "s/@WHAT@/$what/g" page.txt; echo '"""'; } > "$T/$role"
+  { echo "FROM $LOCAL_MODEL"; echo "PARAMETER num_ctx ${LOCAL_CTX:-8192}"; echo "PARAMETER temperature 0.3"; printf 'SYSTEM """'; sed -e "s/@ROLE@/$role/g" -e "s/@WHAT@/$what/g" page.txt; echo '"""'; } > "$T/$role"
   ollama create "$role-llm" -f "$T/$role" >/dev/null 2>&1 && echo "   made $role-llm" || { echo "   could not make $role-llm"; exit 1; }
 done <<'R'
 builder|a developer

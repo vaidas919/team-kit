@@ -48,7 +48,7 @@ def spread(text, C, his=False, n=6):
 def ask(system, shots, user, schema, n=40):
     m = [{"role": "system", "content": system}]
     for q, a in shots: m += [{"role": "user", "content": q}, {"role": "assistant", "content": json.dumps(a)}]
-    o = post("/api/chat", {"model": MODEL, "stream": False, "keep_alive": "5m", "options": {"temperature": 0, "num_ctx": 8192, "num_predict": n}, "format": schema, "messages": m + [{"role": "user", "content": user}]})
+    o = post("/api/chat", {"model": MODEL, "stream": False, "keep_alive": "@LOCAL_KEEP@", "options": {"temperature": 0, "num_ctx": @LOCAL_CTX@, "num_predict": n}, "format": schema, "messages": m + [{"role": "user", "content": user}]})
     return json.loads(o["message"]["content"])
 
 def find(text, C=None, n=6, his=False):

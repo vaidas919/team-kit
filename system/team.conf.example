@@ -14,6 +14,8 @@ CLAUDE_CODE_VERSION=2.1.358     # the version this was tested with
 CODEX_VERSION=0.180.0            # the version this was tested with
 ENGINE=claude                    # which program the members run: claude (your own API key) or codex (your own ChatGPT login; members take turns)
 LOCAL_MODEL=qwen2.5:7b-instruct  # with 8 GB memory or an older processor: qwen2.5:1.5b-instruct (weaker answers)
+LOCAL_CTX=8192                   # how much the local model reads at once; with little memory (a VM of 4 GB) 2048, so it stays loaded
+LOCAL_KEEP=30m                   # how long the model stays loaded after a question; loading again is slow on an older computer
 HANDBOOK=Owner/team-handbook     # the repo on the code server whose requests the members review and merge (a moved team may keep its old one)
 # Networks. Placeholders: set the values that fit your computer; the install creates these networks.
 # Each NET is the first three numbers of a private /16 (MEM_NET: of a /24); do not reuse a range your computer already uses.

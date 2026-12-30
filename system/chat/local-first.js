@@ -422,7 +422,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const MAX_Q = 2000, MAX_ANSWER = 1500, HISTORY = 6, MAX_LESSONS_IN_PROMPT = 5, NUM_CTX = 8192;
+const MAX_Q = 2000, MAX_ANSWER = 1500, HISTORY = 6, MAX_LESSONS_IN_PROMPT = 5, NUM_CTX = @LOCAL_CTX@;
 module.exports.NUM_CTX = NUM_CTX;
 
 function readJsonl(file) {

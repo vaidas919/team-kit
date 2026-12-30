@@ -441,7 +441,7 @@ def lmup():
     import socket
     try: socket.create_connection(("127.0.0.1", LMP), timeout=1).close(); return True
     except OSError: return False
-CTXS = {JM: 8192, "nomic-embed-text": 2048}; LANEWAIT = 230; WAITMAX = 4; LCALLS = HOME + "/TeamBox/gateway/local-calls.jsonl"; LCL = threading.Lock()
+CTXS = {JM: @LOCAL_CTX@, "nomic-embed-text": 2048}; LANEWAIT = 230; WAITMAX = 4; LCALLS = HOME + "/TeamBox/gateway/local-calls.jsonl"; LCL = threading.Lock()
 class Turns:
     def __init__(self): self.c = threading.Condition(); self.q = []; self.busy = False; self.served = {}; self.n = 0; self.emb = {}
     def take(self, who, wait):
@@ -511,7 +511,7 @@ class Window(http.server.BaseHTTPRequestHandler):
             b["options"] = {k: (max(1, min(int(v), 8192)) if k == "num_predict" else v) for k, v in o.items() if k in ("num_predict", "temperature", "top_p", "top_k", "seed", "stop", "repeat_penalty")}
             b["options"]["num_ctx"] = CTXS[want]
             if self.path != "/api/embed": b["options"].setdefault("num_predict", 1024)
-            b["stream"] = False; b["keep_alive"] = "2m"
+            b["stream"] = False; b["keep_alive"] = "@LOCAL_KEEP@"
             who = re.sub(r"[^a-z]", "", str(self.headers.get("X-Team-Member") or ""))[:20]; t0 = time.time(); turn = bool(who) and self.path != "/api/embed"
             pile = bool(who) and not turn
             if (turn and not TURNS.take(who, LANEWAIT)) or (pile and not TURNS.embeds(who, 1)): return self.out(503, b'{"error":"the local model is busy with other members; try again later"}')
@@ -600,7 +600,7 @@ def lmstart():
     lmsince = time.time()
     S["lmpid"] = 0
     try:
-        lmproc = subprocess.Popen(["/usr/bin/nice", "-n", "19", LMBIN, "serve"], cwd=HOME, env=dict(ENV, OLLAMA_HOST=f"127.0.0.1:{LMP}", OLLAMA_MAX_LOADED_MODELS="2", OLLAMA_NUM_PARALLEL="1", OLLAMA_KEEP_ALIVE="2m", OLLAMA_NO_CLOUD="1"),
+        lmproc = subprocess.Popen(["/usr/bin/nice", "-n", "19", LMBIN, "serve"], cwd=HOME, env=dict(ENV, OLLAMA_HOST=f"127.0.0.1:{LMP}", OLLAMA_MAX_LOADED_MODELS="2", OLLAMA_NUM_PARALLEL="1", OLLAMA_KEEP_ALIVE="@LOCAL_KEEP@", OLLAMA_NO_CLOUD="1"),
                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         S["lmpid"] = lmproc.pid; say("local model server started")
     except OSError as e: say(f"local model server did not start: {e}")
@@ -720,7 +720,7 @@ def judge(kind, f, x, t):
     if kind == "self" and promised(t): return "yes"
     text = about(t, x) if kind == "ho" else (t if len(t) < 2600 else t[:600] + "\n...\n" + t[-1900:])
     q = f"What is {x} asked to do now (job), and must {x} be woken now?" if kind == "ho" else f"What will {f} do next (job), and must {f} be woken now to do it?"
-    b = {"model": JM, "stream": False, "keep_alive": "20m", "options": {"temperature": 0, "num_ctx": CTXS[JM], "num_predict": 90},
+    b = {"model": JM, "stream": False, "keep_alive": "@LOCAL_KEEP@", "options": {"temperature": 0, "num_ctx": CTXS[JM], "num_predict": 90},
          "format": {"type": "object", "properties": {"job": {"type": "string", "maxLength": 110}, "wake": {"type": "string", "enum": ["yes", "no"]}}, "required": ["job", "wake"]},
          "messages": [{"role": "system", "content": (ASKHO if kind == "ho" else ASKSELF).format(f=f, x=x)}, {"role": "user", "content": text + "\n\n" + q}]}
     rq = urllib.request.Request(f"http://127.0.0.1:{LMP}/api/chat", json.dumps(b).encode(), {"Content-Type": "application/json"})
