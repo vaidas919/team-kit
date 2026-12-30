@@ -45,7 +45,7 @@ if ! running memory; then
   D network connect --ip "$IP" agents memory || { D stop memory >/dev/null 2>&1; echo "   memory-start: could not put memory on agents at $IP"; exit 1; }; fi
 if ! D inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' chat 2>/dev/null | grep -qw mem-int; then
   D network connect --ip "$CIP" mem-int chat >/dev/null 2>&1 || echo "   memory-start: the chat app could not join mem-int; quick answers stay off"; fi
-for k in $(seq 60); do D exec memory python3 -I -c 'import urllib.request,sys; sys.exit(0 if urllib.request.urlopen("http://127.0.0.1:8090/health",timeout=3).status==200 else 1)' 2>/dev/null && break; sleep 2; done
+for k in $(seq 60); do D exec memory python3 -I -c 'import urllib.request,sys; sys.exit(0 if urllib.request.urlopen("http://127.0.0.1:8090/health",timeout=10).status==200 else 1)' 2>/dev/null && break; sleep 2; done
 st=$(D exec memory python3 -I -c 'import urllib.request,json; d=json.load(urllib.request.urlopen("http://127.0.0.1:8090/status",timeout=10)); print(d["files"],"files,",d["passages"],"passages,",d["with_meaning_vectors"],"with meaning vectors; embedder:",d["embedder"])' 2>/dev/null) \
   || { echo "   memory-start: memory does not answer"; exit 1; }
 echo "   team memory: $st"

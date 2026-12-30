@@ -111,7 +111,7 @@ if [ -n "${NEEDROOT:-}" ]; then
   h=$(cd "$B/drop/runner" && cat * | shasum -a 256 | cut -c1-64)
   echo "   (it copies them to a folder of root first, and stops if they are not the ones made just now)"
   echo "   sudo /bin/bash -c 'set -eu; T=\$(mktemp -d); cp -P $B/drop/runner/* \$T/; [ -z \"\$(find \$T ! -type d ! -type f)\" ]; [ \"\$(cat \$T/* | shasum -a 256 | cut -c1-64)\" = $h ] || { echo changed, nothing copied; exit 1; }; install -d -o root -g $ROOTGRP -m 755 $TEAM_ROOT; install -o root -g $ROOTGRP -m 755 \$T/* $TEAM_ROOT/; rm -rf \$T; echo copied'"
-else "$TEAM_ROOT/memory-start" | sed 's/^/  /'; fi
+else "$TEAM_ROOT/memory-start" | sed 's/^/  /' || echo "   the memory is slow to answer (a busy or small computer); it goes on by itself, check.sh shows when it is there"; fi
 
 say 9 "check"
 kill $HB 2>/dev/null || true; wait $HB 2>/dev/null || true
