@@ -62,6 +62,12 @@ Set `ENGINE=codex` in `team.conf`, run `./install.sh`, then `./codex-login`. Eve
 
 To go back: `ENGINE=claude`, `./install.sh`, start again.
 
+## The team on another computer
+Everything the team opens listens on its own computer only. [remote/](remote/) brings it to the one you sit at, over SSH: copy `remote/remote.conf.example` to `remote/remote.conf` and fill it in. `remote/chat-door` opens the chat in your own browser, `remote/backup now` copies the team's data to you (put `remote/team-copy` on the team's machine first, its first lines say how), `remote/autostart on` does both by itself on a Mac.
+
+## Newer versions
+`./update` takes the newest published version and installs it. It stops when files of the kit were changed by hand: what is particular to you belongs into `team.conf` and `names`, an improvement into the repository.
+
 ## A small or older computer
 With 8 GB of memory set `LOCAL_MODEL=qwen2.5:1.5b-instruct` in `team.conf`. It answers faster and worse: good for sorting, not for judging. The first start reads the whole memory once and keeps the processor busy for a while. Folders in `~/TeamBox` that no member can open (a website's files, for example) can be named in `~/.agent-audit/skip-folders`, one per line; the safety check then passes over them.
 

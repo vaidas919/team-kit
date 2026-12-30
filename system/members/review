@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 import difflib, hashlib, json, os, re, sys, time, urllib.error, urllib.request
 FORGE = os.environ.get("REVIEW_FORGE", "http://@AGENTS_NET@.12:3000"); RUN = os.environ.get("REVIEW_RUNNING", "/shared/programs-running")
-TOKEN = os.environ.get("REVIEW_TOKEN", os.path.expanduser("~/.forgejo-token")); REPO = "/repos/Owner/team-handbook"
+TOKEN = os.environ.get("REVIEW_TOKEN", os.path.expanduser("~/.forgejo-token")); REPO = "/repos/@HANDBOOK@"
 SEEN = os.environ.get("REVIEW_SEEN", os.path.expanduser("~/.review-seen"))
 FILES = {"memory": ["memory.py"], "chat": ["local-first.js", "public/app.js", "public/index.html", "public/style.css", "server.js"]}
 ARGS = []

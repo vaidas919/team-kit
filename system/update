@@ -1,0 +1,7 @@
+#!/bin/bash
+# In the team's account: takes the newest published version of the kit and installs it. Your data and settings (team.conf, names) stay.
+set -eu; cd "$(dirname "$0")/.."; [ -d .git ] || { echo "This copy was not made with git clone."; exit 1; }
+[ -z "$(git status --porcelain)" ] || { echo "Files of the kit were changed here. Bring the change into the kit's repository first, or undo it:"; git status --short; exit 1; }
+o=$(git rev-parse --short HEAD); git fetch -q origin; git merge -q --ff-only '@{u}'; n=$(git rev-parse --short HEAD)
+[ "$o" != "$n" ] || { echo "already the newest version ($n)"; exit 0; }
+git log --format='  %h %s' "$o..$n"; system/install.sh; echo "Installed $n (before: $o). Restart the team to use it: system/team stop, then system/team start"

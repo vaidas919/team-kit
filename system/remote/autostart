@@ -1,0 +1,15 @@
+#!/bin/bash
+# Mac: starts chat-door at login and again when the connection drops, and looks once a day whether a backup is due.   system/remote/autostart on|off
+set -eu; [ "$(uname -s)" = Darwin ] || { echo "this one is for a Mac; on Linux run chat-door and backup from your own systemd user units"; exit 1; }
+S=$(cd "$(dirname "$0")" && pwd); A=$HOME/Library/LaunchAgents; G=gui/$(id -u); P=local.team-kit; mkdir -p "$A" "$HOME/Library/Logs"
+case "${1:-}" in
+  on) [ -f "$S/remote.conf" ] || { echo "make remote.conf first (see remote.conf.example)"; exit 1; }
+      w(){ { echo '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>'
+          echo "<key>Label</key><string>$P.$1</string><key>ProgramArguments</key><array><string>$S/$1</string></array><key>StandardErrorPath</key><string>$HOME/Library/Logs/$P.$1.log</string>$2</dict></plist>"; } > "$A/$P.$1.plist"
+          plutil -lint -s "$A/$P.$1.plist"; launchctl bootout "$G/$P.$1" 2>/dev/null || true; sleep 1; launchctl bootstrap "$G" "$A/$P.$1.plist"; }
+      w chat-door '<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>30</integer>'
+      w backup '<key>StartCalendarInterval</key><dict><key>Hour</key><integer>13</integer><key>Minute</key><integer>0</integer></dict><key>LowPriorityIO</key><true/><key>Nice</key><integer>15</integer>'
+      echo "on: the chat opens on http://127.0.0.1:7800 (or your CHAT_PORT) after every login" ;;
+  off) for n in chat-door backup; do launchctl bootout "$G/$P.$n" 2>/dev/null || true; rm -f "${A:?}/${P:?}.${n:?}.plist"; done; echo "off" ;;
+  *) echo "use: autostart on|off"; exit 2 ;;
+esac

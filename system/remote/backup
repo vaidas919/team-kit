@@ -1,0 +1,24 @@
+#!/bin/bash
+# Copies the team's data from its machine to this computer and keeps the newest few. Changes nothing there.
+#   backup         makes a copy when the newest one is due
+#   backup now     makes one in any case
+# To look inside a copy:  zstd -dc FILE | tar -tf - | less
+# A copy holds the team's passwords and chats: keep it on an encrypted disk and never in a public place.
+set -u; umask 077; export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+S=$(cd "$(dirname "$0")" && pwd); . "$S/remote.conf" || exit 1; J=(); [ -z "$JUMP" ] || J=(-J "$JUMP")
+D=${COPY_DIR:?}; mkdir -p "$D" && chmod 700 "$D" || exit 1; T0=$SECONDS
+say(){ echo "$(date '+%F %T') $*" >> "$D/backup.log"; { echo "$*" > /dev/tty; } 2>/dev/null || true; }
+[ "${1:-}" = now ] || [ -z "$(find "$D" -name 'team-*.tar.zst' -mtime "-$((EVERY_DAYS - 1))" 2>/dev/null)" ] || exit 0
+command -v zstd >/dev/null || { say "STOP: zstd is missing here"; exit 1; }
+[ "$(df -Pk "$D" | awk 'NR==2{print int($4/1048576)}')" -gt 40 ] || { say "STOP: less than 40 GB free, no copy made"; exit 1; }
+mkdir "$D/.running" 2>/dev/null || { [ -n "$(find "$D/.running" -maxdepth 0 -mmin +600)" ] || { say "another copy is running"; exit 0; }; }
+F=$D/team-$(date +%Y%m%d-%H%M).tar.zst; HB=
+trap '[ -z "$HB" ] || kill $HB 2>/dev/null; rmdir "${D:?}/.running"; rm -f "${F:?}.part" "${D:?}/.list"' EXIT
+say "[1/3] copying"; ( while sleep 15; do { echo "  ... $(du -h "$F.part" 2>/dev/null | cut -f1), $((SECONDS-T0))s" > /dev/tty; } 2>/dev/null; done ) & HB=$!
+/usr/bin/ssh ${J[@]+"${J[@]}"} -p "$PORT" -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 \
+  -o UserKnownHostsFile="$KNOWN" "$TARGET" 'sudo -n /usr/local/sbin/team-copy' < /dev/null > "$F.part" 2> "$D/last.err"; rc=$?
+[ $rc = 0 ] && grep -q '^copied 0 0$' "$D/last.err" || { say "STOP: the copy failed (rc $rc): $(tail -n 1 "$D/last.err" | cut -c1-200)"; exit 1; }
+say "[2/3] checking it"; zstd -dc "$F.part" | tar -tf - > "$D/.list" || { say "STOP: the copy cannot be read"; exit 1; }
+n=$(wc -l < "$D/.list" | tr -d ' '); for m in 'chat-host/data/messages.jsonl$' 'forgejo-data/.*\.db$' 'decisions/decisions.json$'; do grep -q "$m" "$D/.list" || { say "STOP: the copy is incomplete, nothing like $m in it"; exit 1; }; done
+mv "$F.part" "$F"; say "[3/3] keep the newest $KEEP"; ls -1t "$D"/team-*.tar.zst | tail -n +$((KEEP + 1)) | while read -r o; do rm -f "${o:?}"; done
+say "DONE: $(du -h "$F" | cut -f1 | tr -d ' '), $n files, $((SECONDS-T0))s"

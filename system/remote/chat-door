@@ -1,0 +1,8 @@
+#!/bin/bash
+# The team runs on another computer: keeps its chat and code server reachable in the browser of this one, and of this one only.
+# Ends when the connection drops; whoever started it (see autostart here) starts it again.
+S=$(cd "$(dirname "$0")" && pwd); . "$S/remote.conf" || exit 1
+J=(); [ -z "$JUMP" ] || J=(-J "$JUMP")
+exec /usr/bin/ssh -N ${J[@]+"${J[@]}"} -p "$PORT" -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ExitOnForwardFailure=yes -o ConnectTimeout=15 \
+  -o ServerAliveInterval=30 -o ServerAliveCountMax=4 -o UserKnownHostsFile="$KNOWN" \
+  -L "127.0.0.1:$CHAT_PORT:127.0.0.1:$CHAT_PORT" -L "127.0.0.1:$FORGE_PORT:127.0.0.1:$FORGE_PORT" "$TARGET"

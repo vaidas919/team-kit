@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
 import json, os, sys, urllib.error, urllib.request
-FORGE = "http://@AGENTS_NET@.12:3000"; REPO = "/repos/Owner/team-handbook"; BASES = {"main"}; SITES = set(json.load(open("/team-tools/repos.json"))) if os.path.exists("/team-tools/repos.json") else set(); MEMBERS = {"builder", "maker", "reviewer", "lead"}
+FORGE = "http://@AGENTS_NET@.12:3000"; REPO = "/repos/@HANDBOOK@"; BASES = {"main"}; SITES = set(json.load(open("/team-tools/repos.json"))) if os.path.exists("/team-tools/repos.json") else set(); MEMBERS = {"builder", "maker", "reviewer", "lead"}
 NAME = "/team-tools/name"; TOKEN = "@MEMBER_HOME@/.forgejo-token"
 class No(Exception): pass
 def call(path, body=None):

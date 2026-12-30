@@ -1,0 +1,16 @@
+#!/bin/bash
+# On the team's machine (Linux), as root: writes everything that exists only here to stdout, packed. The code server pauses for the few seconds its data is copied.
+# An administrator puts it there once:   sudo install -o root -g root -m 700 system/remote/team-copy /usr/local/sbin/team-copy
+# /etc/team-copy.conf may set TEAM_HOME, and the lists MORE=(...) and LESS=(...) of further folders to take or leave out (without the first /).
+set -u; cd /; TEAM_HOME=$(getent passwd team | cut -d: -f6); MORE=(); LESS=(); [ ! -f /etc/team-copy.conf ] || . /etc/team-copy.conf
+[ "$(id -u)" = 0 ] || { echo "run it as root" >&2; exit 1; }
+H=${TEAM_HOME#/}; V=/var/lib/docker/volumes; W=$(mktemp -d /root/team-copy.XXXXXX) || exit 1; P=
+trap '[ -z "$P" ] || docker unpause forgejo >/dev/null 2>&1; rm -rf "${W:?}"' EXIT; trap 'exit 1' INT TERM HUP PIPE
+docker pause forgejo >/dev/null && P=1; cp -a $V/forgejo-data "$W/forgejo-data" || { echo "the code server's data could not be copied" >&2; exit 1; }
+[ -z "$P" ] || docker unpause forgejo >/dev/null; P=
+X=(); for l in "$H/TeamBox/codex-login" "$H/TeamBox/codex-state/*/auth.json" "$H/TeamBox/memory/idx" "$H/TeamBox/memory/backup-*" "$H/TeamBox/memory/models" node_modules ${LESS[@]+"${LESS[@]}"}; do X+=("--exclude=$l"); done
+A=(); for v in $(docker volume ls -q | grep -vx forgejo-data); do [ ! -d "$V/$v" ] || A+=("${V#/}/$v"); done
+for f in "$H/TeamBox" "$H/team-kit" "$H/bin" "$H/.team-keys" "$H/.agent-audit" "$H/.team-runner" opt/team ${MORE[@]+"${MORE[@]}"}; do [ ! -e "$f" ] || A+=("$f"); done
+nice -n 19 tar -cf - --warning=no-file-changed --warning=no-file-removed "${X[@]}" -C "$W" forgejo-data -C / "${A[@]}" | nice -n 19 zstd -1 -T1 -q; r=("${PIPESTATUS[@]}")
+[ "${r[0]}" != 1 ] || r[0]=0   # 1: a file changed while it was read (a live log)
+echo "copied ${r[*]}" >&2; [ "${r[*]}" = "0 0" ]

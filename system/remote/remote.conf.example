@@ -1,0 +1,11 @@
+# On the computer you sit at. Copy to remote.conf (it stays out of git).
+TARGET=keeper@127.0.0.1          # login on the team's machine (one that may use sudo, for the backup)
+PORT=22
+JUMP=                            # a computer in between, if there is one (a name from ~/.ssh/config)
+KEY="$HOME/.ssh/id_ed25519"
+KNOWN="$HOME/.ssh/known_hosts"
+CHAT_PORT=7800
+FORGE_PORT=3000
+COPY_DIR="$HOME/team-copies"     # where backups go: a disk that is encrypted
+KEEP=3
+EVERY_DAYS=7
