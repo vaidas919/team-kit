@@ -77,6 +77,8 @@ while IFS='|' read -r name kind dir sub; do
   if [ -z "$h" ]; then say "$name: no files yet"; continue; fi
   files=$(LIST "$dir" "$sub" | tr -cd '\0' | wc -c | tr -d ' ')
   if [ "$(cat "$STATE/$name" 2>/dev/null)" = "$h" ]; then say "$name: skip files=$files"; continue; fi
+  # the shared folder is big and something in it always changes: reading it once an hour is enough
+  if [ "$name" = shared ] && [ -n "$(find "$STATE/shared" -mmin -55 2>/dev/null)" ]; then say "$name: changed, read at most once an hour"; continue; fi
   if [ "$BACKED" = 0 ]; then
     BK="$MD/backup-$(date -u +%Y%m%d)"
     if [ ! -d "$BK" ]; then
