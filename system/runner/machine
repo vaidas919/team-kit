@@ -37,6 +37,16 @@ rules(){ # $1: C = are they all there, D = take away, I = put first; the last li
   r INPUT -d @HOST_IP@ ! -i lo -j DROP && r INPUT -i docker0 -j TEAM-IN && r INPUT -i br-+ -j TEAM-IN; }
 # something is missing: build all of it again. The rules of the running helpers go too; team start puts them back
 rules C || { rules D; iptables -F TEAM-IN; iptables -F DOCKER-USER; rules I; }
+# Networks of this computer's own services (not the team's), one Docker network name per line in TeamBox/open-networks:
+# their containers may reach each other inside that network. Nothing else opens, and team containers are never on them.
+O=@TEAM_HOME@/TeamBox/open-networks
+[ ! -f "$O" ] || while read -r n; do
+  case "$n" in ''|\#*) continue;; *[!A-Za-z0-9_.-]*) echo "   open-networks: not a network name: $n"; continue;; esac
+  id=$(docker network inspect -f '{{.Id}}' "$n" 2>/dev/null) || { echo "   open-networks: no network $n yet"; continue; }
+  b=$(docker network inspect -f '{{index .Options "com.docker.network.bridge.name"}}' "$n" 2>/dev/null)
+  case "$b" in ''|'<no value>') b=br-$(echo "$id" | cut -c1-12);; esac
+  iptables -C DOCKER-USER -i "$b" -o "$b" -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER 1 -i "$b" -o "$b" -j ACCEPT
+done < "$O"
 if command -v ip6tables >/dev/null && ip6tables -L INPUT -n >/dev/null 2>&1; then
   for i in docker0 br-+; do ip6tables -C INPUT -i $i -j DROP 2>/dev/null || ip6tables -I INPUT 1 -i $i -j DROP; done; fi
 if [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser >/dev/null; then
