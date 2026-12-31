@@ -230,7 +230,7 @@ def outfiles(a):
 STD = HOME + "/.team-runner"; SF = "state.json"
 LOOPN = 3
 SHARED = HOME + "/TeamBox/shared"
-SKIP = {"inbox", "outbox", "handoff.md", ".continue", ".task-done", ".nothing-to-answer", "memory-feed.log", "team-start.log", "TASKS.md",
+SKIP = {"inbox", "outbox", "START.md", "handoff.md", ".continue", ".task-done", ".nothing-to-answer", "memory-feed.log", "team-start.log", "TASKS.md",
         "notes", "QUEUE.md", ".decisions.log", ".local-first.log", "local-model-use.json", ".local-model-use.new"}
 NOISE = {"__pycache__", ".pytest_cache", ".cache", "node_modules", ".DS_Store"}
 def prune(dp, dn, fn):
@@ -864,7 +864,20 @@ def tasks():
     if S["openmin"] < 0 or len(op) < S["openmin"]: S["openmin"] = len(op)
     return op
 # Open lines that wait (on hold, blocked, waiting for someone, or with someone outside the team) are not work the team can do now.
-WAITS = re.compile(r"(?i)\b(?:on hold|hold|held|blocked|waiting|waits for|parked)\b|\|\s*with:[^|]*\b(?:owner|cto|overseer)\b")
+# "Blocked on the key" describes a task state. "The blocked report" describes an artifact.
+WAIT_STATUS = r"on hold|hold|held|blocked(?=\s*(?:$|[.,;:!?()—–-])|\s+(?:on|by|until|pending|without)\b)|waiting|waits for|parked"
+WAIT_WORDS = re.compile(r"\b(?:(?P<resumed>no longer|not)\s+)?(?:" + WAIT_STATUS + r")\b", re.I)
+OUTSIDE = re.compile(r"\b(?:owner|cto|overseer|nobody)\b", re.I)
+
+def task_waits(line):
+    fields = {key.lower(): value for key, value in re.findall(r"\|\s*(with|left):\s*([^|]*)", line, re.I)}
+    assignees = re.sub(r"\([^)]*\)", "", fields.get("with", "")).casefold()
+    names = re.split(r"\s*(?:\band\b|\bor\b|[,+&/])\s*", assignees)
+    if OUTSIDE.search(assignees) and not any(name.strip().lstrip("@") in WS for name in names):
+        return True
+    status = fields.get("left", line.split("|", 1)[0])
+    return any(match["resumed"] is None for match in WAIT_WORDS.finditer(status))
+
 TASKCAP = 12000
 WAKEFILE = HOME + "/TeamBox/wake-limit"; WAKEDEF = 60
 def wakecap():
@@ -910,7 +923,7 @@ def quietcheck():
     if time.time() - quiet0 < 2 or "architect" not in WS: return False
     if time.time() < S.get("quietat", 0) and not S["intake"]: return False
     quiet0 = -1.0
-    op = [l for l in tasks() if not re.search(r"\|\s*with:\s*(?:owner|cto|nobody)\b(?!\s*(?:and|or|[,+&/])\s*@?(?:" + "|".join(WS) + r"|lead)\b)", l, re.I) and not WAITS.search(l)]
+    op = [line for line in tasks() if not task_waits(line)]
     if not op and not S["intake"]: quiet0 = 0.0; return False
     if S["held"].get("architect") and not (op and leadup()): quiet0 = 0.0; return False
     sg = fsig(); f = S.get("spoke", ""); f = f if f in LT else ""

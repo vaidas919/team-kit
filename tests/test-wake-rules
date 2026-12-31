@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Checks the runner's wake rules that save runs: tasks that wait do not wake the lead, and the daily limit on wakes the team causes itself.
-import os, re, sys, tempfile, time
+import hashlib, os, re, sys, tempfile, time
+from pathlib import Path
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "system", "runner", "waker.py")).read()
 block = src[src.index("# Open lines that wait"):src.index("TALKFREE = 3")]
 d = tempfile.mkdtemp(); notes = []
@@ -11,12 +12,31 @@ fail = 0
 def check(what, got, want):
     global fail
     if got != want: fail = 1; print("FAIL", what, "got", got, "want", want)
-W = g["WAITS"]
-check("held task waits", bool(W.search("- [ ] Lessons job | why: x | with: architect | left: keep #149 on hold")), True)
-check("blocked task waits", bool(W.search("- [ ] deploy | with: builder | left: blocked on the key")), True)
-check("task with the overseer waits", bool(W.search("- [ ] live checks | why: x | with: cto (Mac overseer) | left: y")), True)
-check("normal task is work", bool(W.search("- [ ] new plugin | why: feature | with: builder | left: open the pull request")), False)
-check("'threshold' is not 'hold'", bool(W.search("- [ ] price threshold | with: builder | left: set it")), False)
+waits = g["task_waits"]
+check("held task waits", waits("- [ ] Lessons job | why: x | with: architect | left: keep #149 on hold"), True)
+check("blocked task waits", waits("- [ ] deploy | with: builder | left: blocked on the key"), True)
+check("a blocked report can be active work", waits("- [ ] Lessons | with: builder | left: provide a runner rejection notice with the blocked report ID"), False)
+check("task with the overseer waits", waits("- [ ] live checks | why: x | with: cto (Mac overseer) | left: y"), True)
+check("normal task is work", waits("- [ ] new plugin | why: feature | with: builder | left: open the pull request"), False)
+check("'threshold' is not 'hold'", waits("- [ ] price threshold | with: builder | left: set it"), False)
+check("resumed task is work", waits("- [ ] deploy | with: builder | left: no longer blocked, run tests"), False)
+check("joint owner and builder task is work", waits("- [ ] deploy | with: owner and builder | left: run tests"), False)
+check("active blocker still waits on a joint task", waits("- [ ] deploy | with: owner and builder | left: blocked on the key"), True)
+check("a new blocker still waits after an old one clears", waits("- [ ] deploy | with: builder | left: no longer blocked on the key, waiting for access"), True)
+check("historical wording in the reason does not block work", waits("- [ ] deploy | why: was blocked | with: builder | left: run tests"), False)
+with tempfile.TemporaryDirectory() as workspace:
+    sig = {"hashlib": hashlib, "os": os, "WS": {"builder": workspace}}
+    exec(src[src.index("SKIP ="):src.index("def fsig(")], sig)
+    exec(src[src.index("def wsig("):src.index("def nudge(")], sig)
+    signature = sig["wsig"]
+    before = signature("builder")
+    Path(workspace, "START.md").write_text("Run log updated\n")
+    check("run log alone is not progress", signature("builder") == before, True)
+    source = Path(workspace, "source.py")
+    source.write_text("value = 1\n")
+    after = signature("builder")
+    source.write_text("value = 100\n")
+    check("source edit is progress", signature("builder") != after, True)
 S = g["S"]; S["queue"]["builder"] = [{"src": "lead"}]
 check("no limit file: 60 a day", g["wakecap"](), 60)
 os.makedirs(os.path.join(d, "TeamBox"), exist_ok=True)
