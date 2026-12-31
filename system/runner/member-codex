@@ -64,11 +64,13 @@ end(){ trap '' INT TERM; "${D[@]}" stop -t 5 "$N" >/dev/null 2>&1; back; rm -f "
 TH=""; [ "$GO" = last ] && TH=$(head -n 1 "$C/thread" 2>/dev/null); [[ $GO =~ ^[0-9a-f-]{36}$ ]] && TH=$GO; [[ $TH =~ ^[0-9a-f-]{36}$ ]] || TH=""
 SHM=(); [ "$A" = architect ] && SHM=(,readonly)
 TT=(); [ -d "$B/team-tools/$A" ] && TT=(--mount "type=bind,source=$B/team-tools/$A,target=/team-tools,readonly")
+# keys: names of folders under TeamBox/secrets, one per line in team-tools/<member>/keys, each shown read-only at /team-keys/<name>
+KM=(); [ -f "$B/team-tools/$A/keys" ] && while read -r k; do [[ $k =~ ^[A-Za-z0-9._-]+$ ]] && [ -d "$B/secrets/$k" ] && KM+=(--mount "type=bind,source=$B/secrets/$k,target=/team-keys/$k,readonly"); done < "$B/team-tools/$A/keys"
 "${D[@]}" run --rm --init --name "$N" --label agent="$A" --label codex-run=1 --network agents --ip @AGENTS_NET@.$IP --user "$(id -u):$(id -g)" \
   --cap-drop ALL --security-opt no-new-privileges=true --read-only --pids-limit 512 --cpus 1 --memory "$MEM" \
   --tmpfs /tmp:rw,nosuid,nodev,size=512m,mode=1777 \
   --mount "type=bind,source=$MH,target=@MEMBER_HOME@" --mount "type=bind,source=$C,target=/codex" --mount "type=bind,source=$B/$A-work,target=/workspace" \
-  --mount "type=bind,source=$B/shared,target=/shared${SHM[0]:-}" ${TT[@]+"${TT[@]}"} \
+  --mount "type=bind,source=$B/shared,target=/shared${SHM[0]:-}" ${TT[@]+"${TT[@]}"} ${KM[@]+"${KM[@]}"} \
   --mount "type=bind,source=$B/architect-work/decisions,target=/team-decisions,readonly" \
   --security-opt "seccomp=$B/profiles/agent-userns-v1.json" --security-opt apparmor=agent-bwrap \
   --env HOME=@MEMBER_HOME@ --env CODEX_HOME=/codex --env ANTHROPIC_BASE_URL="http://none/$A" \
