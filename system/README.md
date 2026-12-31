@@ -91,6 +91,7 @@ The programs only know roles: architect, lead, reviewer, builder, maker. What yo
 - `gateway/model.<member>`: which model a member uses, e.g. `claude-haiku-5-5` for the cheap one.
 - `egress/cfg/allowlist.txt`: the sites members can reach (the two OpenAI addresses in it are for Codex; without Codex you can take them out). Everything else is closed.
 - `egress/cfg/allowlist.d/<task>.txt`: the sites one task needs, one `HOST:443` a line. A member asks with `Site needed: HOST | task: NAME | why`; the owner or the overseer adds the file, and removes it when the task is done. The proxy reads both on every request.
+- `team-tools/architect/release.json`: the releases the team may run itself, `{"NAME": {"repo": "owner/name", "cmd": ["bin/release", "{commit}"], "keys": "FOLDER", "pass": {"entry": "file"}, "env": {}, "input": "", "seconds": 840}}`. The architect sends `{"job": "release", "name": NAME, "commit": ID}` to the door; it runs the command on a fresh checkout of a commit on main, as the team, with a `pass` stand-in for the named files in `secrets/FOLDER`, and posts the output with those values hidden.
 - `team-tools/<member>/keys`: names of folders under `TeamBox/secrets`, one a line; that member sees each read-only at `/team-keys/<name>` on its next run. For SSH to a server, also put its `HOST:PORT` in the task's allowlist file; the member connects through the proxy with `ProxyCommand`.
 
 ## What is in the folders

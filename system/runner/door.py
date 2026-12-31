@@ -389,7 +389,45 @@ def sizes(r):
     except (OSError, subprocess.TimeoutExpired): c, t = 1, ""
     o.append("docker system df (team-vm):\n" + t[-3000:] if c == 0 else "docker system df: failed")
     return ("\n".join(o) + f"\nTOTAL {tot}" + (" (INCOMPLETE: see ?/ERR/TIMEOUT)" if bad else ""))[:12000]
-JOBS = {"look": look, "restart": restart, "try": tryit, "install": install, "recover": lambda r: "checked", "backup": backup, "try-model": trymodel, "sizes": sizes}
+def release(r):
+    """The owner names releases in TeamBox/team-tools/architect/release.json: {"NAME": {"repo": "owner/name", "cmd": ["bin/release", "{commit}"], "remote": "origin",
+    "keys": "FOLDER under TeamBox/secrets", "pass": {"entry": "file in that folder"}, "env": {"VAR": "value"}, "input": "y\n", "seconds": 840}}.
+    The job takes {"name": NAME, "commit": 40 hex}: a commit on that repo's main, checked out fresh, the command run there as the team; a pass
+    stand-in serves the named entries from the folder. Their contents never come back in the answer."""
+    try: cfg = json.load(open(BOX + "/team-tools/architect/release.json"))
+    except (OSError, ValueError): raise No("no releases are set up (TeamBox/team-tools/architect/release.json)")
+    n = r.get("name"); c = cfg.get(n) if isinstance(n, str) else None
+    if not isinstance(c, dict): raise No("name: one of " + ", ".join(sorted(cfg)))
+    commit = r.get("commit")
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit): raise No("commit: the full 40-character id of a commit on main")
+    repo = c["repo"]; rem = c.get("remote", "origin"); kd = BOX + "/secrets/" + c.get("keys", "")
+    if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo) or not re.fullmatch(r"[A-Za-z0-9._-]+", rem): raise No("release.json: bad repo or remote")
+    tok = open(KEYF).read().split()[0]; work = os.path.join(STATE, "release-" + secrets.token_hex(4)); os.makedirs(work, 0o700)
+    hide = [tok]
+    try:
+        url = FORGE.replace("://", "://x:" + tok + "@") + "/" + repo + ".git"; git = lambda *a, t=300: subprocess.run(["git", *a], cwd=work, env=ENV, capture_output=True, text=True, timeout=t)
+        g = git("clone", "-q", "-o", rem, url, "src")
+        if g.returncode: raise No("clone failed: " + g.stderr.replace(tok, "[hidden]")[-300:])
+        src = work + "/src"; run = lambda *a: subprocess.run(["git", "-C", src, *a], env=ENV, capture_output=True, text=True)
+        if run("merge-base", "--is-ancestor", commit, rem + "/main").returncode: raise No(commit[:7] + " is not on main")
+        run("checkout", "-q", commit); run("remote", "set-url", rem, FORGE + "/" + repo + ".git")
+        os.makedirs(work + "/bin", 0o700); os.makedirs(work + "/tmp", 0o700); m = c.get("pass", {})
+        for f in m.values():
+            if not re.fullmatch(r"[A-Za-z0-9._-]+", f): raise No("release.json: bad pass file name")
+            hide += [x for x in open(os.path.join(kd, f), errors="replace").read().split() if len(x) >= 8]
+        with open(work + "/bin/pass", "w") as f:
+            f.write("#!/bin/bash\n[ \"$1\" = show ] || exit 1\ncase \"$2\" in\n" + "".join(f"  {json.dumps(e)}) exec cat {json.dumps(os.path.join(kd, v))};;\n" for e, v in m.items()) + "  *) exit 1;;\nesac\n")
+        os.chmod(work + "/bin/pass", 0o700)
+        env = dict(ENV, PATH=work + "/bin:" + ENV["PATH"] + ":/usr/local/bin:/snap/bin", TMPDIR=work + "/tmp")
+        env.update({k: str(v).replace("{tmp}", work + "/tmp") for k, v in c.get("env", {}).items()})
+        cmd = [x.replace("{commit}", commit) for x in c["cmd"]]; secs = min(DOORLIMIT, int(c.get("seconds", 840)))
+        try: p = subprocess.run(cmd, cwd=src, env=env, input=c.get("input", ""), capture_output=True, text=True, errors="replace", timeout=secs, start_new_session=True); code, o = p.returncode, p.stdout + p.stderr
+        except subprocess.TimeoutExpired as e: code, o = "stopped after %d s" % secs, (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+        for x in sorted(set(hide), key=len, reverse=True): o = o.replace(x, "[hidden]")
+        return f"exit {code}, {' '.join(cmd)}\n" + o[-20000:]
+    finally: shutil.rmtree(work, ignore_errors=True)
+DOORLIMIT = 870
+JOBS = {"look": look, "restart": restart, "try": tryit, "install": install, "recover": lambda r: "checked", "backup": backup, "try-model": trymodel, "sizes": sizes, "release": release}
 def main(req, res):
     signal.signal(signal.SIGTERM, onstop); signal.signal(signal.SIGINT, onstop); ask = pre = ""; put = True; stuck = False
     def back():
