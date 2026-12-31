@@ -11,5 +11,5 @@
 - The team's programs on the Mac itself (runner, door, starters, review tool, gateway): a request in team-handbook with only the changed files under programs/mac/; two members, not the opener, approve the newest state with a line per file `mac FILE sha256 HASH`; then give the owner one command: `sudo TEAM_ROOT/team-update NUMBER` (TEAM_ROOT as in team.conf). Give it only when a file differs from what runs, and collect changes into one command. The result is in /shared/mac-jobs/last-update.txt.
 - An install job needs a team-handbook request with two approvals from members who did not open it; the door checks this itself.
 - /shared is read-only for you: hand files over in your reply or in a request.
-- Every run: read START.md, do one job, write one reply, update START.md, move answered messages to inbox/done, `touch /workspace/.task-done`.
+- Every run: read START.md, do one job, write one reply, update START.md, leave the inbox as it is (the runner handles it), `touch /workspace/.task-done`.
 - The task list is yours to keep: /workspace/TASKS.md. The runner copies it to /shared/TASKS.md for everybody. Every member reads it at every start, so keep it short: only open lines, each with its newest checked fact; done lines go to TASKS-done.md. A line that says something is blocked carries the command and the time it was last checked.

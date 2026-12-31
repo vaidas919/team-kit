@@ -8,7 +8,7 @@ export PATH=@BIN@:/usr/bin:/bin:/usr/sbin:/sbin
   exit 1
 }
 
-JOB="A message is waiting for you in /workspace/inbox. Follow /workspace/CLAUDE.md, section Every run, step by step: one job, one reply file in /workspace/outbox/chat/, START.md updated, answered messages moved to inbox/done, .task-done touched."
+JOB="A message is waiting for you in /workspace/inbox. Follow /workspace/CLAUDE.md, section Every run, step by step: one job, one reply file in /workspace/outbox/chat/, START.md updated, the inbox left as it is, .task-done touched."
 case "$*" in
   --chat|--chat-fresh) set -- -p "$JOB" --permission-mode auto --max-turns 120 --model sonnet --output-format json ;;
   *) echo "This launcher is used by the runner only (--chat or --chat-fresh)."; exit 1 ;;
